@@ -1,0 +1,3065 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<!-- 読み込めるものを絞る（外へ送らない・動かすスクリプトは lib/ のファイルと、ハッシュを書いた埋め込みのものだけ）。script-src は node tools/update-csp.mjs で書き込む -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-cOhrwXiy5N1SkwmfIS5zDaZV2AkATxAyyYUMBNcOR6Y='; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src data: blob:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ガントチャート帳</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+JP:wght@400;500;600&family=Zen+Kaku+Gothic+New:wght@700;900&display=swap">
+<!-- YAML の読み取り部品（js-yaml 4.1.1、MIT ライセンス。表記は lib/js-yaml.LICENSE.txt）。外部の配信元からは読み込まない -->
+<script src="lib/js-yaml.min.js"></script>
+<style>
+/* Palette: 藍 (indigo). Layout: schedule list | 16:9 sheet | definition panel. 図そのものはスライドに貼る前提なので、テーマによらず明るい配色で描く */
+:root{
+  --paper:#F4F5F8; --surface:#FFFFFF; --ink:#1A2233; --muted:#5D6578; --line:#D6DAE3; --line-strong:#B1B8C8;
+  --lane-a:#EDF0F6; --lane-b:#F8F9FC; --lane-head:#DFE4EE;
+  --accent:#2C4F8E; --accent-ink:#FFFFFF; --accent-soft:#DCE4F3;
+  --dec:#FBF1D6; --sel:#1F6FEB;
+  --warn:#A8620C; --bad:#B2352A; --good:#2C7647; --info:#3F6E8C;
+  --shadow:0 1px 2px rgb(26 34 51 / .06),0 4px 14px rgb(26 34 51 / .06);
+  --f-display:"Zen Kaku Gothic New","Hiragino Sans","Yu Gothic",sans-serif;
+  --f-body:"IBM Plex Sans JP","Hiragino Sans","Yu Gothic",system-ui,sans-serif;
+  --f-mono:"IBM Plex Mono",ui-monospace,"SFMono-Regular",Menlo,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --paper:#10141C; --surface:#171D28; --ink:#E2E6EE; --muted:#939BAE; --line:#283041; --line-strong:#3C465C;
+  --lane-a:#151B26; --lane-b:#121721; --lane-head:#1D2433;
+  --accent:#8AA8E0; --accent-ink:#0D1526; --accent-soft:#1F2C47;
+  --dec:#322A17; --sel:#5C9DFF;
+  --warn:#E2A24A; --bad:#EE7A69; --good:#6FC48D; --info:#7FB2D3;
+  --shadow:0 1px 2px rgb(0 0 0 / .3),0 4px 14px rgb(0 0 0 / .25); color-scheme:dark}}
+:root[data-theme="dark"]{
+  --paper:#10141C; --surface:#171D28; --ink:#E2E6EE; --muted:#939BAE; --line:#283041; --line-strong:#3C465C;
+  --lane-a:#151B26; --lane-b:#121721; --lane-head:#1D2433;
+  --accent:#8AA8E0; --accent-ink:#0D1526; --accent-soft:#1F2C47;
+  --dec:#322A17; --sel:#5C9DFF;
+  --warn:#E2A24A; --bad:#EE7A69; --good:#6FC48D; --info:#7FB2D3;
+  --shadow:0 1px 2px rgb(0 0 0 / .3),0 4px 14px rgb(0 0 0 / .25); color-scheme:dark}
+
+html,body{height:100%}
+body{margin:0;background:var(--paper);color:var(--ink);font-family:var(--f-body);font-size:14px;line-height:1.6}
+*{box-sizing:border-box}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
+.app{height:100%;display:grid;grid-template-rows:auto minmax(0,1fr);grid-template-columns:minmax(0,1fr)}
+[hidden]{display:none!important}
+.bar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 16px;background:var(--surface);border-bottom:1px solid var(--line)}
+.brand{font-family:var(--f-display);font-weight:900;font-size:17px;letter-spacing:.04em;display:flex;align-items:center;gap:8px;white-space:nowrap}
+.brand-mark{width:22px;height:22px;flex:none}
+.side-foot .ver{margin:2px 0 0;font-size:10.5px;color:var(--muted);opacity:.8}
+.flow-title{flex:1 1 220px;min-width:0;display:flex;align-items:center;gap:8px}
+.flow-title input{flex:1;min-width:0;border:1px solid transparent;background:transparent;border-radius:6px;padding:4px 8px;font-weight:600;font-size:15px}
+.flow-title input:hover{border-color:var(--line)}
+.flow-title input:focus{border-color:var(--accent);background:var(--paper);outline:none}
+.pill{font-size:12px;padding:2px 9px;border-radius:999px;border:1px solid var(--line);color:var(--muted);white-space:nowrap}
+.pill.saved{color:var(--good);border-color:color-mix(in srgb,var(--good) 40%,transparent)}
+.pill.dirty,.pill.saving{color:var(--warn);border-color:color-mix(in srgb,var(--warn) 40%,transparent)}
+.pill.error{color:var(--bad);border-color:var(--bad)}
+.bar-actions{display:flex;gap:6px;flex-wrap:wrap;position:relative}
+
+.btn{border:1px solid var(--line-strong);background:var(--surface);border-radius:7px;padding:5px 11px;font-size:13px;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.btn:hover{border-color:var(--accent);color:var(--accent)}
+.btn:disabled{opacity:.45;cursor:default;border-color:var(--line-strong);color:inherit}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.btn.primary:hover{filter:brightness(1.08);color:var(--accent-ink)}
+.btn.ghost{border-color:transparent;background:transparent}
+.btn.ghost:hover{background:var(--accent-soft)}
+.btn.danger{color:var(--bad)}
+.btn.danger.armed{background:var(--bad);border-color:var(--bad);color:var(--surface)}
+.btn.sm{padding:2px 8px;font-size:12px}
+.icon-btn{display:none;border:1px solid var(--line);background:var(--surface);border-radius:7px;width:34px;height:32px;align-items:center;justify-content:center}
+
+.menu{position:absolute;right:0;top:calc(100% + 6px);z-index:20;background:var(--surface);border:1px solid var(--line);border-radius:10px;box-shadow:var(--shadow);padding:6px;min-width:300px;display:grid;gap:2px}
+.menu button{border:0;background:transparent;text-align:left;padding:8px 10px;border-radius:6px;display:grid;gap:1px}
+.menu button:hover{background:var(--accent-soft)}
+.menu small{color:var(--muted);font-size:11.5px}
+.menu hr{border:0;border-top:1px solid var(--line);margin:4px 2px}
+#folderBtn span{max-width:180px;overflow:hidden;text-overflow:ellipsis}
+
+.body{--side-w:232px;--panel-w:420px;position:relative;display:grid;grid-template-columns:var(--side-w) minmax(0,1fr) var(--panel-w);min-height:0;min-width:0}
+.splitter{position:absolute;top:0;bottom:0;width:9px;margin-left:-4px;z-index:5;cursor:col-resize;touch-action:none}
+.splitter::after{content:"";position:absolute;top:0;bottom:0;left:3px;width:3px;background:transparent;transition:background .15s}
+.splitter:hover::after,.splitter:focus-visible::after,.splitter.drag::after{background:var(--accent)}
+.splitter:focus-visible{outline:none}
+#splitSide{left:var(--side-w)}
+#splitPanel{left:calc(100% - var(--panel-w))}
+body.resizing{cursor:col-resize;user-select:none}
+.side{border-right:1px solid var(--line);background:var(--surface);display:flex;flex-direction:column;min-height:0}
+.side-head{padding:14px 16px 8px;display:flex;align-items:center;justify-content:space-between;gap:8px}
+.eyebrow{font-size:11px;letter-spacing:.12em;color:var(--muted);font-weight:600}
+.flow-list{list-style:none;margin:0;padding:0 8px 8px;overflow:auto;flex:1}
+.flow-list button{width:100%;text-align:left;border:0;background:transparent;border-radius:8px;padding:8px 10px;display:grid;gap:1px}
+.flow-list button:hover{background:var(--lane-a)}
+.flow-list button[aria-current="true"]{background:var(--accent-soft)}
+.flow-list .fn{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.flow-list .fm{font-size:11.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+.side-foot{border-top:1px solid var(--line);padding:12px 16px;display:grid;gap:6px}
+.side-foot .eyebrow{margin-bottom:2px}
+.side-foot button{justify-content:flex-start}
+.store-note{font-size:11.5px;color:var(--muted);line-height:1.5;margin:4px 0 0}
+.store-note.warn{color:var(--warn);font-weight:500}
+
+.stage{display:flex;flex-direction:column;min-width:0;min-height:0}
+/* ほかのアプリでの変更を知らせる帯 */
+.notice{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 16px;background:var(--dec);border-bottom:1px solid var(--line);font-size:13px}
+.notice span{flex:1 1 280px}
+.stage-tools{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 16px;border-bottom:1px solid var(--line)}
+.seg{display:inline-flex;border:1px solid var(--line-strong);border-radius:8px;overflow:hidden;flex:none}
+.seg button{border:0;background:var(--surface);padding:3px 13px;font-size:13px;font-weight:500}
+.seg button+button{border-left:1px solid var(--line)}
+.seg button:hover{background:var(--accent-soft)}
+.seg button[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink)}
+.seg button:disabled{opacity:.45;cursor:default}
+.range{display:flex;align-items:center;gap:2px;margin-right:auto}
+.range output{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;min-width:148px;text-align:center}
+#rangeAuto[aria-pressed="true"]{background:var(--accent-soft);color:var(--accent)}
+.zoom{display:flex;align-items:center;gap:2px}
+.zoom output{font-size:12px;width:44px;text-align:center;font-variant-numeric:tabular-nums;color:var(--muted)}
+.canvas{flex:1;overflow:auto;min-height:0;padding:20px 16px;display:flex;background:
+  radial-gradient(circle at 1px 1px,var(--line) 1px,transparent 0) 0 0/16px 16px,var(--paper)}
+/* 16:9 のシート。図はスライドと同じ見た目にするため、背景は常に白（背景なしのときは市松模様） */
+.sheet-wrap{margin:auto;flex:none;background:#fff;border:1px solid var(--line-strong);box-shadow:var(--shadow);user-select:none;-webkit-user-select:none}
+.sheet-wrap.transparent{background:repeating-conic-gradient(#E9ECF1 0 25%,#fff 0 50%) 0 0/16px 16px}
+.sheet{display:block}
+.sheet .item{cursor:grab}
+.sheet .item:focus{outline:none}
+.sheet .item:hover .shape{filter:brightness(1.07)}
+.sheet .item:focus-visible .shape{stroke:#1F6FEB;stroke-width:3}
+.sheet .rz{cursor:ew-resize}
+.sheet .plus{cursor:pointer}
+.sheet .lab{cursor:pointer}
+.sheet .lab:focus{outline:none}
+.sheet .lab:hover .lab-hit{fill:#1F6FEB;fill-opacity:.06}
+.sheet .lab:focus-visible .lab-hit{stroke:#1F6FEB;stroke-width:3}
+.canvas.lab-dragging,.canvas.lab-dragging *{cursor:ns-resize!important}
+.sheet .plus:hover circle{fill:#1F6FEB}
+.sheet .plus:hover path{stroke:#fff}
+.sheet .dephit{cursor:pointer}
+.sheet .depend{cursor:move}
+.sheet .depdel{cursor:pointer}
+.sheet .depdel:hover circle{fill:#1F6FEB}
+.sheet .depdel:hover path{stroke:#fff}
+.sheet.relinking .depsel,.sheet.relinking .depend,.sheet.relinking .depdel{display:none}
+.sheet .item.link-target .shape{stroke:#1F6FEB;stroke-width:3}
+.canvas.linking,.canvas.linking *{cursor:crosshair!important}
+.canvas.linking.link-bad,.canvas.linking.link-bad *{cursor:not-allowed!important}
+.canvas.dragging,.canvas.dragging *{cursor:grabbing!important}
+.canvas.dragging.resizing,.canvas.dragging.resizing *{cursor:ew-resize!important}
+.step-tip{position:fixed;z-index:25;max-width:320px;min-width:180px;background:var(--surface);color:var(--ink);border:1px solid var(--line-strong);border-radius:8px;box-shadow:var(--shadow);padding:8px 11px;font-size:12.5px;line-height:1.6;pointer-events:none;display:grid;gap:6px}
+.step-tip .tt-t{font-weight:600}
+.step-tip .tt-m{color:var(--muted);font-variant-numeric:tabular-nums}
+.step-tip .tt-h{display:flex;align-items:center;gap:6px;font-size:11px;font-weight:600;letter-spacing:.06em;color:var(--muted)}
+.step-tip .tt-b{white-space:pre-wrap;overflow-wrap:anywhere}
+.step-tip .tt-issue .tt-h{color:var(--bad)}
+.step-tip .tt-sec{border-top:1px dashed var(--line);padding-top:6px}
+.inline-edit{position:fixed;z-index:30;height:32px;border:2px solid var(--sel);border-radius:6px;background:var(--surface);padding:3px 8px;font-size:13px;box-shadow:var(--shadow);outline:none}
+.canvas-hint{flex-basis:100%;margin:0;font-size:11.5px;color:var(--muted);line-height:1.5}
+.canvas-hint kbd{font-family:var(--f-mono);font-size:10.5px;border:1px solid var(--line-strong);border-radius:3px;padding:0 3px;background:var(--surface)}
+
+.panel{border-left:1px solid var(--line);background:var(--surface);display:flex;flex-direction:column;min-height:0;min-width:0}
+.tabs{display:flex;gap:2px;padding:8px 12px 0;border-bottom:1px solid var(--line);overflow-x:auto}
+.tabs button{border:0;background:transparent;padding:8px 12px;border-bottom:2px solid transparent;font-weight:500;color:var(--muted);white-space:nowrap;display:inline-flex;gap:6px;align-items:center}
+.tabs button[aria-selected="true"]{color:var(--ink);border-bottom-color:var(--accent)}
+.count{font-size:11px;min-width:18px;padding:0 5px;border-radius:9px;background:var(--lane-head);color:var(--muted);font-variant-numeric:tabular-nums;text-align:center}
+.count.bad{background:var(--bad);color:var(--surface)}
+.count.warn{background:var(--warn);color:var(--surface)}
+.tabpanel{flex:1;overflow:auto;padding:16px;min-height:0}
+
+.sec{display:grid;gap:10px;padding-bottom:18px;margin-bottom:18px;border-bottom:1px dashed var(--line)}
+.sec:last-child{border-bottom:0}
+.sec-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+.sec-head h3{margin:0;font-family:var(--f-display);font-size:14px;font-weight:700;letter-spacing:.04em}
+.field{display:grid;gap:3px}
+.field label,.lbl{font-size:11.5px;color:var(--muted);font-weight:500}
+.inp{width:100%;min-width:0;border:1px solid var(--line-strong);background:var(--surface);border-radius:6px;padding:5px 8px}
+.inp:focus{border-color:var(--accent);outline:none;box-shadow:0 0 0 3px var(--accent-soft)}
+.inp.mono{font-family:var(--f-mono);font-size:12.5px}
+.inp.bad{border-color:var(--bad)}
+textarea.inp{resize:vertical;min-height:54px}
+.row{display:flex;gap:6px;align-items:center}
+.row>.grow{flex:1;min-width:0}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.grid3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
+.checks{display:flex;flex-wrap:wrap;gap:4px 14px}
+.checks label{display:inline-flex;align-items:center;gap:5px;font-size:13px;cursor:pointer}
+
+.swatch{width:14px;height:14px;border-radius:3px;flex:none;display:inline-block}
+.mini{border:1px solid transparent;background:transparent;border-radius:5px;width:26px;height:26px;display:inline-flex;align-items:center;justify-content:center;color:var(--muted);font-size:13px}
+.mini:hover{border-color:var(--line);color:var(--ink)}
+.mini:disabled{opacity:.3;cursor:default}
+.color-sel{width:auto;padding:4px 6px}
+.chip{font-size:12px;padding:1px 4px 1px 8px;border-radius:999px;background:var(--lane-a);border:1px solid var(--line);display:inline-flex;align-items:center;gap:2px}
+.chip button{border:0;background:transparent;color:var(--muted);padding:0 4px;border-radius:50%}
+.chip button:hover{color:var(--bad)}
+.chips{display:flex;flex-wrap:wrap;gap:4px;align-items:center}
+
+.steps{display:grid;gap:6px}
+.step{border:1px solid var(--line);border-radius:8px;background:var(--surface)}
+.step-sum{width:100%;border:0;background:transparent;text-align:left;padding:7px 10px;display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;gap:8px;align-items:center;border-radius:8px}
+.step-sum:hover{background:var(--lane-b)}
+.step-sum .lb{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.step-sum .ln{font-size:11.5px;color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums}
+.step-tools{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:10px}
+.step-tools .help{margin-right:auto}
+.step.open{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.step-body{padding:4px 10px 12px;display:grid;gap:10px}
+.ticon{width:22px;height:14px;flex:none}
+.resolved{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;margin:-4px 0 0}
+.resolved.err{color:var(--bad)}
+.step-actions{display:flex;gap:6px;flex-wrap:wrap}
+.flag{width:7px;height:7px;border-radius:50%;display:inline-block}
+.flag.bad{background:var(--bad)} .flag.warn{background:var(--warn)}
+.imark{display:inline-flex;align-items:center;justify-content:center;width:14px;height:14px;border-radius:3px;background:var(--bad);color:var(--surface);font-size:10px;font-weight:700;line-height:1;vertical-align:1px}
+textarea.inp.issue-inp{border-left:3px solid var(--bad)}
+.gsep{font-size:11px;letter-spacing:.08em;color:var(--muted);font-weight:600;margin:8px 2px 0;display:flex;align-items:center;gap:6px}
+/* 構成タブ：グループ → 行 → タスクの木（選んだもののグループと行だけを開く） */
+.tree{display:grid;gap:8px}
+.gnode{display:grid;gap:6px}
+.gcard{border-left-width:5px}
+.step-head{display:flex;align-items:center;gap:2px;padding-right:3px;border-radius:8px}
+.step-head>.step-sum{flex:1;min-width:0}
+.gcard>.step-head .step-sum{font-weight:600}
+.rnode{display:grid;gap:6px;margin-left:14px}
+.rnode>.step:not(.rcard){margin-left:28px}
+.rcard>.step-head{background:var(--lane-b)}
+.rcard>.step-head .step-sum:hover{background:var(--line)}
+/* 「＞」：開いているかの印（開くと下向き）。押せるのは見出し全体 */
+.cv{flex:none;color:var(--muted);transition:transform .12s}
+[aria-expanded="true"]>.cv{transform:rotate(90deg)}
+/* ✎：編集欄の開け閉め（押しやすいよう 28px 四方。編集中は強調色） */
+.pen{flex:none;width:28px;height:28px;border:0;border-radius:6px;background:transparent;color:var(--muted);display:inline-flex;align-items:center;justify-content:center}
+button.pen:hover{background:var(--line);color:var(--ink)}
+.pen[aria-pressed="true"]{background:var(--accent-soft);color:var(--accent)}
+/* タスクの ✎ は見出しボタンの中の飾り：見出しに乗せると濃くなり、編集中は強調色。
+   背景を付けると別のボタンに見えるので、色だけ変える（編集中であることはカードの枠で伝える） */
+.task-sum{grid-template-columns:auto minmax(0,1fr) auto auto auto;padding-right:0}
+.task-sum:hover .pen{color:var(--ink)}
+.task-sum[aria-expanded="true"] .pen{color:var(--accent)}
+/* 閉じた一覧の中に選んだものがある */
+.step.has-sel{border-color:var(--accent)}
+.step.has-sel>.step-head .lb{color:var(--accent)}
+.tree-empty{margin:0 0 0 42px}
+.step-actions .push{margin-left:auto}
+/* タスクの「詳細」（あまり使わない項目をたたむ） */
+.more{border:1px solid var(--line);border-radius:8px;padding:0 12px}
+.more>summary{cursor:pointer;padding:8px 0;font-size:12.5px}
+.more-sum{margin-left:8px;color:var(--muted);font-size:11.5px}
+.more-flag{margin-left:8px;color:var(--bad);font-size:11.5px}
+.more-body{display:grid;gap:10px;padding:2px 0 12px}
+
+.yaml-wrap{display:grid;gap:8px;height:100%;grid-template-rows:auto minmax(0,1fr) auto}
+.yaml{width:100%;height:100%;min-height:320px;font-family:var(--f-mono);font-size:12.5px;line-height:1.6;border:1px solid var(--line-strong);border-radius:6px;padding:10px 12px;background:var(--lane-b);resize:none;tab-size:2;white-space:pre;overflow:auto}
+.yaml:focus{outline:none;border-color:var(--accent)}
+.yaml-msg{font-size:12.5px;padding:6px 10px;border-radius:6px;background:var(--lane-a)}
+.yaml-msg.err{background:color-mix(in srgb,var(--bad) 12%,var(--surface));color:var(--bad)}
+.help{font-size:12.5px;color:var(--muted)}
+.help code,.mono{font-family:var(--f-mono);font-size:12px}
+
+.issues{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.issue{display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px;align-items:start;border:1px solid var(--line);border-left:3px solid var(--info);border-radius:6px;padding:8px 10px;background:var(--surface);text-align:left;width:100%}
+.issue.bad{border-left-color:var(--bad)} .issue.warn{border-left-color:var(--warn)}
+.issue .lv{font-size:11px;font-weight:600;letter-spacing:.06em;padding-top:2px}
+.issue.bad .lv{color:var(--bad)} .issue.warn .lv{color:var(--warn)} .issue.info .lv{color:var(--info)}
+.ok-box{border:1px solid color-mix(in srgb,var(--good) 40%,transparent);color:var(--good);border-radius:8px;padding:12px;font-weight:500}
+
+.hist{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.hist li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center;border:1px solid var(--line);border-radius:6px;padding:8px 10px}
+.hist .t{font-variant-numeric:tabular-nums;font-weight:500}
+.hist .d{font-size:11.5px;color:var(--muted)}
+
+.empty{margin:auto;max-width:480px;text-align:center;display:grid;gap:12px;padding:32px 16px}
+.empty h2{font-family:var(--f-display);font-size:22px;margin:0;text-wrap:balance}
+.empty p{margin:0;color:var(--muted)}
+.empty .row{justify-content:center;flex-wrap:wrap}
+
+.toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--ink);color:var(--paper);padding:8px 16px;border-radius:8px;font-size:13px;z-index:50;box-shadow:var(--shadow);max-width:calc(100vw - 32px)}
+.scrim{display:none}
+
+@media (max-width:1180px){
+  .body{grid-template-columns:var(--side-w) minmax(0,1fr);grid-template-rows:minmax(0,1.1fr) minmax(0,1fr)}
+  #splitPanel{display:none}
+  .side{grid-row:1 / span 2}
+  .panel{border-left:0;border-top:1px solid var(--line)}
+}
+@media (max-width:860px){
+  html,body{height:auto}
+  .app{height:auto;min-height:100%}
+  .icon-btn{display:inline-flex}
+  .body{display:flex;flex-direction:column}
+  .splitter{display:none}
+  .side{position:fixed;inset:0 auto 0 0;width:min(300px,85vw);z-index:40;transform:translateX(-102%);transition:transform .2s;padding-top:env(safe-area-inset-top,0px);box-shadow:var(--shadow)}
+  .side.open{transform:none}
+  .scrim.open{display:block;position:fixed;inset:0;background:rgb(0 0 0 / .35);z-index:39}
+  .canvas{height:48vh;min-height:260px;flex:none}
+  .tabpanel{overflow:visible}
+  .yaml{height:60vh}
+}
+/* 図だけを表示するモード：一覧と編集エリアを隠す（狭い画面の一覧は引き出しなので残す） */
+.body.focus{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
+.body.focus .panel,.body.focus .splitter{display:none}
+@media (min-width:861px){.body.focus .side{display:none}}
+#focusBtn[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent);color:var(--accent)}
+@media (prefers-reduced-motion:reduce){.side{transition:none}.splitter::after{transition:none}}
+</style>
+</head>
+<body>
+
+<div class="app">
+  <header class="bar">
+    <button class="icon-btn" id="menuBtn" aria-label="スケジュール一覧を開く">
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2 4h12M2 8h12M2 12h12"/></svg>
+    </button>
+    <div class="brand">
+      <svg class="brand-mark" viewBox="0 0 22 22" fill="none"><rect x="1" y="1" width="20" height="20" rx="3" stroke="var(--accent)" stroke-width="1.6"/><path d="M4 5h6.5l2.2 2.5-2.2 2.5H4l2.2-2.5z" fill="var(--accent)"/><path d="M8 12h7.5l2.2 2.5-2.2 2.5H8l2.2-2.5z" fill="var(--line-strong)"/></svg>
+      ガントチャート帳
+    </div>
+    <div class="flow-title">
+      <input id="flowName" class="inp-title" aria-label="スケジュール名" placeholder="スケジュール名" disabled>
+      <span class="pill" id="saveState">読み込み中</span>
+    </div>
+    <div class="bar-actions">
+      <button class="btn" id="folderBtn" aria-haspopup="true" aria-expanded="false" title="作業フォルダ（スケジュールの保存先）" hidden><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M1.5 3.5h4.5l1.5 1.5h7v8h-13z"/></svg><span id="folderName"></span></button>
+      <div class="menu" id="folderMenu" hidden>
+        <button data-fm="reload">フォルダを読み込み直す<small>ほかのアプリで変えたファイルを反映します</small></button>
+        <button data-fm="pick">別のフォルダを開く<small>今のフォルダへの変更を保存してから切り替えます</small></button>
+      </div>
+      <button class="btn" id="importBtn" title="YAML / JSON ファイルを読み込んで、新しいスケジュールとして追加します"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2v8M4.5 6.5 8 10l3.5-3.5M2.5 11v2.5h11V11"/></svg>インポート</button>
+      <input type="file" id="importFile" accept=".yaml,.yml,.json,.txt,.md" multiple hidden>
+      <button class="btn" id="exportBtn" aria-haspopup="true" aria-expanded="false" title="画像や YAML でコピー・ファイルに保存します" disabled><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 10V2M4.5 5.5 8 2l3.5 3.5M2.5 11v2.5h11V11"/></svg>エクスポート</button>
+      <div class="menu" id="exportMenu" hidden>
+        <button data-exp="copy-png">PNG 画像をコピー<small>3840×2160。PowerPoint・Google スライドに Ctrl+V で貼れます</small></button>
+        <hr>
+        <button data-exp="save-png1">PNG で保存（1920×1080）</button>
+        <button data-exp="save-png2">PNG で保存（3840×2160・高解像度）</button>
+        <button data-exp="save-svg">SVG で保存<small>拡大しても粗くなりません。PowerPoint では「図形に変換」で編集できます</small></button>
+        <hr>
+        <button data-exp="copy-yaml">YAML をコピー<small>Git やチケットに貼って差分管理</small></button>
+        <button data-exp="save-yaml">YAML ファイルとして保存（.yaml）<small>あとで「インポート」から読み込んで編集を再開できます</small></button>
+      </div>
+    </div>
+  </header>
+
+  <div class="body">
+    <aside class="side" id="side">
+      <div class="side-head">
+        <span class="eyebrow">スケジュール一覧</span>
+        <button class="btn sm primary" data-new="blank">＋ 新規</button>
+      </div>
+      <ul class="flow-list" id="flowList"></ul>
+      <div class="side-foot">
+        <span class="eyebrow">ひな形から作成</span>
+        <button class="btn ghost sm" data-new="system">システム導入（月）</button>
+        <button class="btn ghost sm" data-new="launch">新製品ローンチ（週）</button>
+        <p class="store-note" id="storeNote"></p>
+        <!-- アプリのバージョン。修正のたびに更新する -->
+        <p class="ver" title="ガントチャート帳のバージョン">ガントチャート帳 v0.2.1</p>
+      </div>
+    </aside>
+    <div class="splitter" id="splitSide" role="separator" aria-orientation="vertical" aria-label="一覧の幅（ダブルクリックで元に戻す）" title="ドラッグで幅を変更・ダブルクリックで元に戻す" tabindex="0"></div>
+    <div class="splitter" id="splitPanel" role="separator" aria-orientation="vertical" aria-label="編集エリアの幅（ダブルクリックで元に戻す）" title="ドラッグで幅を変更・ダブルクリックで元に戻す" tabindex="0"></div>
+    <div class="scrim" id="scrim"></div>
+
+    <section class="stage">
+      <div class="notice" id="notice" role="status" hidden></div>
+      <div class="stage-tools">
+        <div class="seg" role="group" aria-label="表示の単位" id="scaleSeg">
+          <button data-scale="week" aria-pressed="false">週</button>
+          <button data-scale="month" aria-pressed="false">月</button>
+          <button data-scale="quarter" aria-pressed="false">四半期</button>
+          <button data-scale="year" aria-pressed="false">年</button>
+        </div>
+        <div class="range">
+          <button class="mini" id="rangePrev" aria-label="表示範囲を前へ" title="表示範囲を前へずらす">◀</button>
+          <output id="rangeVal"></output>
+          <button class="mini" id="rangeNext" aria-label="表示範囲を後ろへ" title="表示範囲を後ろへずらす">▶</button>
+          <button class="btn sm ghost" id="rangeAuto" aria-pressed="false" title="表示範囲をタスクに合わせて自動で決めます">自動</button>
+        </div>
+        <div class="zoom">
+          <button class="mini" id="zoomOut" aria-label="縮小">−</button>
+          <output id="zoomVal">100%</output>
+          <button class="mini" id="zoomIn" aria-label="拡大">＋</button>
+          <button class="btn sm ghost" id="zoomFit">全体</button>
+        </div>
+        <button class="btn sm" id="focusBtn" aria-pressed="false" title="一覧と編集エリアを隠して、図を広く表示します">図だけ表示</button>
+        <p class="canvas-hint" id="canvasHint" hidden></p>
+      </div>
+      <div class="canvas" id="canvas"></div>
+    </section>
+
+    <section class="panel">
+      <div class="tabs" role="tablist">
+        <button role="tab" data-tab="setup" aria-selected="false">全体</button>
+        <button role="tab" data-tab="edit" aria-selected="true">構成</button>
+        <button role="tab" data-tab="yaml" aria-selected="false">YAML</button>
+        <button role="tab" data-tab="check" aria-selected="false">チェック <span class="count" id="issueCount">0</span></button>
+        <button role="tab" data-tab="hist" aria-selected="false">履歴</button>
+      </div>
+      <div class="tabpanel" id="tab-edit"></div>
+      <div class="tabpanel" id="tab-setup" hidden></div>
+      <div class="tabpanel" id="tab-yaml" hidden>
+        <div class="yaml-wrap">
+          <p class="help" style="margin:0">このテキストがスケジュールの正本です。<code>start</code> / <code>end</code> は <code>2026-04-01</code> や <code>2026-04</code>（月初・月末）で書けます。<code>after</code> に前のタスクの ID を書くと、その翌日から始まります。コメント（<code>#</code>）もそのまま保存されます。</p>
+          <textarea class="yaml" id="yamlText" spellcheck="false" aria-label="YAML定義"></textarea>
+          <div class="yaml-msg" id="yamlMsg">編集すると図と保存に反映されます。</div>
+        </div>
+      </div>
+      <div class="tabpanel" id="tab-check" hidden></div>
+      <div class="tabpanel" id="tab-hist" hidden></div>
+    </section>
+  </div>
+</div>
+<div class="step-tip" id="stepTip" role="tooltip" hidden></div>
+<div class="toast" id="toast" hidden></div>
+
+<script>
+(() => {
+"use strict";
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const lsGet = k => { try { return localStorage.getItem(k); } catch { return null; } };
+const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch {} };
+// 作業フォルダの参照（中身は含まない）だけを IndexedDB に置く。使えない環境では何もしない
+function idb(mode, fn){
+  return new Promise(res => {
+    try {
+      const rq = indexedDB.open("ganttbook", 1);
+      rq.onupgradeneeded = () => rq.result.createObjectStore("handles");
+      rq.onerror = () => res(null);
+      rq.onsuccess = () => {
+        const d = rq.result;
+        try { const tx = d.transaction("handles", mode), r = fn(tx.objectStore("handles")); tx.oncomplete = () => { d.close(); res(r.result ?? null); }; tx.onerror = tx.onabort = () => { d.close(); res(null); }; }
+        catch { d.close(); res(null); }
+      };
+    } catch { res(null); }
+  });
+}
+const idbGet = k => idb("readonly", s => s.get(k));
+const idbSet = (k, v) => idb("readwrite", s => s.put(v, k));
+
+/* ---------- dates ----------
+   日付は 1970-01-01 からの日数（UTC）で扱う。タイムゾーンや夏時間の影響を受けないようにするため */
+const DAY = 864e5;
+const dn = (y, m, d) => Math.round(Date.UTC(y, m - 1, d) / DAY);
+const ymdOf = n => { const d = new Date(n * DAY); return { y: d.getUTCFullYear(), m: d.getUTCMonth() + 1, d: d.getUTCDate() }; };
+const p2 = n => String(n).padStart(2, "0");
+const fmt = n => { const o = ymdOf(n); return `${o.y}-${p2(o.m)}-${p2(o.d)}`; };
+const fmtJ = n => { const o = ymdOf(n); return `${o.y}/${o.m}/${o.d}`; };
+const fmtMD = n => { const o = ymdOf(n); return `${o.m}/${o.d}`; };
+const dow = n => ((n % 7) + 11) % 7; // 0＝日曜（1970-01-01 は木曜）
+const WD = "日月火水木金土";
+const lastDay = (y, m) => new Date(Date.UTC(y, m, 0)).getUTCDate();
+function addMonths(n, k){
+  const o = ymdOf(n); let m = o.m - 1 + k;
+  const y = o.y + Math.floor(m / 12); m = ((m % 12) + 12) % 12 + 1;
+  return dn(y, m, Math.min(o.d, lastDay(y, m)));
+}
+const todayN = () => { const t = new Date(); return dn(t.getFullYear(), t.getMonth() + 1, t.getDate()); };
+// 2026-04-01 / 2026/4/1 / 2026-04（月初。isEnd なら月末）
+function parseDate(s, isEnd){
+  const m = String(s ?? "").trim().replace(/[\/.]/g, "-").match(/^(\d{4})-(\d{1,2})(?:-(\d{1,2}))?$/);
+  if (!m) return null;
+  const y = +m[1], mo = +m[2]; if (mo < 1 || mo > 12) return null;
+  if (m[3] == null) return isEnd ? dn(y, mo, lastDay(y, mo)) : dn(y, mo, 1);
+  const d = +m[3]; if (d < 1 || d > lastDay(y, mo)) return null;
+  return dn(y, mo, d);
+}
+// 期間：10d / 3w / 2m / 1y（10日・3週・2か月・1年 でも可）。開始日を 1 日目として数え、終了日を返す関数にする
+const DUR_UNIT = { d: "d", 日: "d", w: "w", 週: "w", 週間: "w", m: "m", か月: "m", ヶ月: "m", ヵ月: "m", カ月: "m", 月: "m", y: "y", 年: "y" };
+function parseDur(s){
+  const m = String(s ?? "").trim().match(/^(\d+(?:\.\d+)?)\s*(d|w|m|y|日|週間|週|か月|ヶ月|ヵ月|カ月|月|年)?$/i);
+  if (!m) return null;
+  const v = +m[1], u = DUR_UNIT[(m[2] || "d").toLowerCase()];
+  if (!(v > 0)) return null;
+  return s0 => u === "d" ? s0 + Math.max(1, Math.round(v)) - 1 : u === "w" ? s0 + Math.max(1, Math.round(v * 7)) - 1 : addMonths(s0, Math.max(1, Math.round(v * (u === "y" ? 12 : 1)))) - 1;
+}
+
+/* ---------- 日本の祝日 ----------
+   外部のデータは使わずに計算する（固定日・ハッピーマンデー・春分と秋分の近似式・振替休日・国民の休日）。
+   2020・2021 年は東京オリンピックによる移動を反映する */
+const holCache = new Map();
+function jpHolidays(y){
+  if (holCache.has(y)) return holCache.get(y);
+  const h = new Map(), add = (m, d, name) => h.set(dn(y, m, d), name);
+  const nthMon = (m, k) => { const f = dn(y, m, 1); return f + ((1 - dow(f) + 7) % 7) + (k - 1) * 7; };
+  const eq = c => Math.floor(c + 0.242194 * (y - 1980) - Math.floor((y - 1980) / 4));
+  add(1, 1, "元日"); h.set(nthMon(1, 2), "成人の日"); add(2, 11, "建国記念の日");
+  if (y >= 2020) add(2, 23, "天皇誕生日");
+  add(3, eq(20.8431), "春分の日"); add(4, 29, "昭和の日");
+  add(5, 3, "憲法記念日"); add(5, 4, "みどりの日"); add(5, 5, "こどもの日");
+  const sp = { 2020: [[7, 23], [7, 24], [8, 10]], 2021: [[7, 22], [7, 23], [8, 8]] }[y];
+  if (sp){ add(...sp[0], "海の日"); add(...sp[1], "スポーツの日"); add(...sp[2], "山の日"); }
+  else { h.set(nthMon(7, 3), "海の日"); add(8, 11, "山の日"); h.set(nthMon(10, 2), y >= 2020 ? "スポーツの日" : "体育の日"); }
+  h.set(nthMon(9, 3), "敬老の日"); add(9, eq(23.2488), "秋分の日");
+  add(11, 3, "文化の日"); add(11, 23, "勤労感謝の日");
+  // 国民の休日：前後を祝日に挟まれた日
+  [...h.keys()].forEach(d => { if (h.has(d + 2) && !h.has(d + 1) && dow(d + 1) !== 0) h.set(d + 1, "国民の休日"); });
+  // 振替休日：日曜の祝日のあと、最初の祝日でない日
+  [...h.keys()].sort((a, b) => a - b).forEach(d => { if (dow(d) === 0){ let n = d + 1; while (h.has(n)) n++; h.set(n, "振替休日"); } });
+  holCache.set(y, h); return h;
+}
+function holidayName(n, cal){
+  if (cal.extraSet.has(n)) return "休日";
+  return cal.holidays === "jp" ? jpHolidays(ymdOf(n).y).get(n) || "" : "";
+}
+
+/* ---------- colors ----------
+   スライドで白い文字が読める濃さの 12 色。group や task の color に名前か #RRGGBB で指定する */
+const PALETTE = { indigo: "#3B5BA9", navy: "#22386B", blue: "#2F74B5", teal: "#167B7A", green: "#3B824B", olive: "#6E7D26", amber: "#B07A12", orange: "#C25A1C", red: "#BE3A2E", pink: "#AF3E74", purple: "#7150A6", gray: "#646C7A" };
+const PAL_JA = { indigo: "藍", navy: "紺", blue: "青", teal: "青緑", green: "緑", olive: "オリーブ", amber: "山吹", orange: "橙", red: "赤", pink: "桃", purple: "紫", gray: "灰" };
+const AUTO = ["indigo", "teal", "amber", "purple", "green", "orange", "blue", "pink", "olive", "red", "navy", "gray"];
+function hexOf(c){
+  const s = String(c || "").trim();
+  if (/^#[0-9a-f]{6}$/i.test(s)) return s.toUpperCase();
+  if (/^#[0-9a-f]{3}$/i.test(s)) return ("#" + s.slice(1).split("").map(x => x + x).join("")).toUpperCase();
+  return PALETTE[s.toLowerCase()] || null;
+}
+const autoColor = i => PALETTE[AUTO[i % AUTO.length]];
+const rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+const toHex = a => "#" + a.map(v => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, "0")).join("").toUpperCase();
+const mix = (h, to, t) => { const a = rgb(h), b = rgb(to); return toHex(a.map((v, i) => v + (b[i] - v) * t)); };
+const lum = h => { const [r, g, b] = rgb(h).map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+const textOn = h => lum(h) > 0.36 ? "#1A2233" : "#FFFFFF";
+
+/* ---------- templates ---------- */
+function blankTemplate(){
+  const t = ymdOf(todayN());
+  return `name: 新しいスケジュール
+view:
+  scale: month
+groups:
+  - name: グループ1
+    subgroups:
+      - name: 準備
+        tasks:
+          - id: t1
+            label: 準備
+            start: ${t.y}-${p2(t.m)}
+            duration: 1m
+      - name: 実施
+        tasks:
+          - id: t2
+            label: 実施
+            after: t1
+            duration: 2m
+      - name: 完了
+        tasks:
+          - id: m1
+            type: milestone
+            label: 完了
+            after: t2
+`;
+}
+const TEMPLATES = {
+  blank: blankTemplate,
+  system: `# システム導入プロジェクト（ひな形・月の表示）
+name: 新基幹システム導入プロジェクト
+owner: 情報システム部
+description: 要件定義から本番稼働・定着化までの全体スケジュール
+calendar:
+  fiscal_year_start: 4
+view:
+  scale: month
+  start: 2026-04
+  end: 2027-03
+groups:
+  - name: 全体
+    color: navy
+    subgroups:
+      - name: 主要マイルストーン
+        tasks:
+          - id: m1
+            type: milestone
+            label: キックオフ
+            date: 2026-04-06
+          - id: m2
+            type: milestone
+            label: 要件確定
+            after: d1
+          - id: m3
+            type: milestone
+            label: 稼働判定
+            date: 2027-01-20
+          - id: m4
+            type: milestone
+            label: 本番稼働
+            date: 2027-02-01
+  - name: 開発
+    color: indigo
+    subgroups:
+      - name: 開発工程
+        tasks:
+          - id: d1
+            label: 要件定義
+            start: 2026-04-06
+            end: 2026-06-30
+            progress: 100
+          - id: d2
+            label: 基本設計
+            after: d1
+            duration: 2m
+            progress: 70
+          - id: d3
+            label: 詳細設計・開発
+            after: d2
+            end: 2026-11-30
+            progress: 10
+          - id: d4
+            label: テスト
+            after: d3
+            end: 2027-01-15
+          - id: d5
+            label: 移行
+            after: d4
+            end: 2027-01-31
+  - name: 業務
+    color: teal
+    subgroups:
+      - name: 業務要件の整理
+        tasks:
+          - id: b1
+            label: 業務要件の整理
+            start: 2026-04-13
+            end: 2026-06-12
+            progress: 100
+            owner: 業務部
+      - name: 新業務フロー設計
+        tasks:
+          - id: b2
+            label: 新業務フロー設計
+            after: b1
+            end: 2026-09-30
+            progress: 60
+            owner: 業務部
+      - name: 受入テスト
+        tasks:
+          - id: b3
+            label: 受入テスト
+            after: d3
+            end: 2027-01-15
+            owner: 業務部
+      - name: 利用者教育
+        tasks:
+          - id: b4
+            label: 利用者教育
+            start: 2027-01-04
+            end: 2027-02-26
+            owner: 人事部
+            issue: 拠点ごとの日程調整が未定
+  - name: 基盤
+    color: amber
+    subgroups:
+      - name: 基盤設計・調達
+        tasks:
+          - id: i1
+            label: 基盤設計・調達
+            start: 2026-06
+            end: 2026-09
+            progress: 80
+            owner: 情シス
+      - name: 環境構築
+        tasks:
+          - id: i2
+            label: 環境構築
+            after: i1
+            duration: 2m
+            owner: ベンダー
+            note: 本番・検証の 2 環境
+      - name: 運用設計
+        tasks:
+          - id: i3
+            label: 運用設計
+            start: 2026-10
+            end: 2027-01
+            owner: 情シス
+`,
+  launch: `# 新製品ローンチ準備（ひな形・週の表示）
+name: 新製品ローンチ準備
+owner: マーケティング部
+calendar:
+  holidays: jp
+  extra_holidays:
+    - 2026-12-29
+    - 2026-12-30
+    - 2026-12-31
+view:
+  scale: week
+  start: 2026-10-05
+  end: 2026-12-27
+  show:
+    dates: true
+groups:
+  - name: 製品
+    color: indigo
+    subgroups:
+      - name: 最終仕様の確定
+        tasks:
+          - id: p1
+            label: 最終仕様の確定
+            start: 2026-10-05
+            end: 2026-10-16
+            progress: 100
+            owner: 企画
+      - name: 量産試作
+        tasks:
+          - id: p2
+            label: 量産試作
+            after: p1
+            duration: 3w
+            progress: 40
+            owner: 製造
+      - name: 品質評価
+        tasks:
+          - id: p3
+            label: 品質評価
+            after: p2
+            duration: 2w
+            owner: 品証
+  - name: 販促
+    color: orange
+    subgroups:
+      - name: 訴求メッセージ作成
+        tasks:
+          - id: k1
+            label: 訴求メッセージ作成
+            start: 2026-10-12
+            duration: 2w
+            progress: 80
+            owner: 広報
+      - name: Webサイト・LP制作
+        tasks:
+          - id: k2
+            label: Webサイト・LP制作
+            after: k1
+            duration: 4w
+            owner: 広報
+            issue: 素材写真の手配が遅れ気味
+      - name: 発表会準備
+        tasks:
+          - id: k3
+            label: 発表会準備
+            start: 2026-11-16
+            end: 2026-12-04
+            owner: 広報
+      - name: 製品発表会
+        tasks:
+          - id: m1
+            type: milestone
+            label: 製品発表会
+            date: 2026-12-08
+  - name: 営業
+    color: green
+    subgroups:
+      - name: 販売店向け説明資料
+        tasks:
+          - id: s1
+            label: 販売店向け説明資料
+            start: 2026-11-02
+            duration: 2w
+            owner: 営業企画
+      - name: 販売店研修
+        tasks:
+          - id: s2
+            label: 販売店研修
+            after: s1
+            duration: 10d
+            owner: 営業
+      - name: 発売日
+        tasks:
+          - id: m2
+            type: milestone
+            label: 発売日
+            date: 2026-12-15
+`,
+};
+
+/* ---------- model ---------- */
+const SCALES = { week: "週", month: "月", quarter: "四半期", year: "年" };
+const SHOW_DEF = { progress: true, owner: true, dependencies: true, dates: false, legend: false, today: true };
+const SHOW_JA = { progress: "進捗の塗り", owner: "担当", dependencies: "依存の矢印", dates: "日付", legend: "凡例", today: "本日の線" };
+// YAML の日付は CORE スキーマで読むので文字列のまま届く。JSON などで Date が来たときだけ直す
+const str = v => v == null ? "" : v instanceof Date ? fmt(Math.floor(v.getTime() / DAY)) : String(v).trim();
+const obj = v => v && typeof v === "object" && !Array.isArray(v) ? v : {};
+const list = v => Array.isArray(v) ? v : v == null || v === "" ? [] : String(v).split(/[,、\s]+/);
+const bool = (v, def) => v === true || v === false ? v : v == null ? def : !/^(false|no|off|0|none)$/i.test(String(v));
+function normalize(raw){
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error("先頭は name: / groups: を持つ形にしてください。");
+  const cal = obj(raw.calendar), view = obj(raw.view), show = obj(view.show);
+  const noToday = view.today === false || /^(none|false|off)$/i.test(str(view.today));
+  const fy = Math.round(+cal.fiscal_year_start);
+  const f = {
+    name: String(raw.name ?? "無題のスケジュール"),
+    owner: raw.owner != null ? String(raw.owner) : "",
+    description: raw.description != null ? String(raw.description) : "",
+    calendar: {
+      fy: fy >= 1 && fy <= 12 ? fy : 4,
+      weekStart: /^sun/i.test(str(cal.week_start)) || str(cal.week_start) === "日" ? "sun" : "mon",
+      holidays: bool(cal.holidays, true) && str(cal.holidays) !== "none" ? "jp" : "none",
+      extra: list(cal.extra_holidays).map(str).filter(Boolean),
+    },
+    view: {
+      scale: SCALES[str(view.scale)] ? str(view.scale) : "month",
+      start: str(view.start), end: str(view.end),
+      title: bool(view.title, true),
+      labels: bool(view.label_column, true),
+      // 今日の線を出すかは show.today で決める。以前の today: none は show.today: false として読む
+      today: noToday ? "auto" : str(view.today) || "auto",
+      background: str(view.background) === "transparent" ? "transparent" : "white",
+      show: Object.fromEntries(Object.keys(SHOW_DEF).map(k => [k, k === "today" && noToday ? false : bool(show[k], SHOW_DEF[k])])),
+    },
+    groups: [],
+  };
+  // グループ → 中グループ → タスクの入れ子。グループと中グループには ID を持たせず、並びの位置で決める
+  // （中グループは図の 1 行。YAML では subgroups。以前の rows も読む。中では rows と呼ぶ）
+  if (raw.tasks != null) throw new Error("以前の書き方（先頭の tasks: にタスクを並べる形）は読めません。タスクはグループの subgroups（中グループ）の中の tasks に書いてください。");
+  const groups = raw.groups ?? [];
+  if (!Array.isArray(groups)) throw new Error("groups は「- name: …」の並びで書いてください。");
+  // 読み込んだときに直したこと・気づいたこと。チェックで知らせる（画面で編集すると直した形で書き出す）
+  const notes = [], all = [];
+  groups.forEach((g, gi) => {
+    if (typeof g === "string") g = { name: g };
+    if (!g || typeof g !== "object" || Array.isArray(g)) return;
+    const G = { name: str(g.name), color: str(g.color), rows: [] }, gname = G.name || `${gi + 1} 番目のグループ`;
+    const key = g.subgroups != null || g.rows == null ? "subgroups" : "rows", rows = g[key] ?? [];
+    if (!Array.isArray(rows)) throw new Error(`「${gname}」の ${key} は「- name: …」の並びで書いてください。`);
+    rows.forEach(r => {
+      if (typeof r === "string") r = { name: r };
+      if (!r || typeof r !== "object" || Array.isArray(r)) return;
+      // 中グループは name・owner・tasks。タスクは必ず中グループの tasks の下に書く（1 タスクだけの中グループも同じ）
+      const R = { name: str(r.name), owner: str(r.owner), tasks: [] }, ts = r.tasks ?? [];
+      if (!Array.isArray(ts)) throw new Error(`「${gname}」の中グループ「${R.name}」の tasks は「- id: …」の並びで書いてください。`);
+      const stray = ["label", "start", "end", "date", "duration", "after"].filter(k => k in r);
+      if (stray.length) notes.push({ level: "warn", msg: `「${gname}」の中グループ「${R.name || r.label || ""}」に ${stray.join("・")} があります。中グループには name・owner・tasks だけを書き、タスクは tasks の下に書いてください（1 タスクだけの中グループも同じです）。` });
+      ts.forEach(t => { if (t && typeof t === "object" && !Array.isArray(t)){ const T = taskOf(t); R.tasks.push(T); all.push(T); } });
+      if (!R.name && !R.tasks.length) return;
+      G.rows.push(R);
+    });
+    f.groups.push(G);
+  });
+  // id のないタスクには「t連番」を付ける
+  const taken = new Set(all.map(t => t.id).filter(Boolean));
+  all.forEach(t => { if (!t.id){ t.id = uid("t", taken); taken.add(t.id); } });
+  tidyRows(f);
+  f.notes = notes;
+  return withTasks(f);
+}
+function taskOf(t){
+  const ms = str(t.type) === "milestone";
+  const pr = t.progress == null || t.progress === "" ? null : Number(String(t.progress).replace("%", ""));
+  return {
+    id: str(t.id), type: ms ? "milestone" : "task", label: String(t.label ?? ""),
+    start: ms ? "" : str(t.start), end: ms ? "" : str(t.end), duration: ms ? "" : str(t.duration),
+    date: ms ? str(t.date) || str(t.start) : "",
+    after: list(t.after).map(x => str(x)).filter(Boolean),
+    progress: Number.isFinite(pr) ? pr : null,
+    owner: str(t.owner), color: str(t.color), style: shapeOf(t.shape ?? t.style),
+    note: t.note != null ? String(t.note) : "", issue: t.issue != null ? String(t.issue) : "",
+  };
+}
+// 形状（YAML の shape。以前の style も読む）：矢羽根（既定・書かない）・pentagon（矢尻のない矢羽根）・bar（棒）
+const SHAPES = { "": "矢羽根", pentagon: "五角形（矢尻なし）", bar: "棒（角丸）" };
+const shapeOf = v => { v = str(v); return v && v in SHAPES ? v : ""; };
+// f.tasks：すべてのタスクを、グループ・中グループの順に並べたもの（読むだけ。足したり消したりは中グループの tasks で）
+function withTasks(f){
+  Object.defineProperty(f, "tasks", { get(){ return this.groups.flatMap(g => g.rows.flatMap(r => r.tasks)); }, configurable: true });
+  return f;
+}
+/* 行には必ず名前を付ける。名前のない行は最初のタスクの名前で名付け、名前もタスクもない行は捨てる */
+function tidyRows(f){
+  f.groups.forEach(g => {
+    g.rows = g.rows.filter(r => r.name || r.tasks.length);
+    g.rows.forEach(r => { if (!r.name) r.name = r.tasks[0].label.trim() || r.tasks[0].id; });
+  });
+}
+// 既定値と同じものは書き出さない。キーの順序は固定する
+function taskPlain(t){
+  const r = { id: t.id };
+  if (t.type === "milestone") r.type = "milestone";
+  r.label = t.label;
+  if (t.type === "milestone"){ if (t.date) r.date = t.date; }
+  else { if (t.start) r.start = t.start; if (t.end) r.end = t.end; if (t.duration) r.duration = t.duration; }
+  if (t.after.length) r.after = t.after.length === 1 ? t.after[0] : t.after.slice();
+  if (t.progress != null) r.progress = t.progress;
+  if (t.owner) r.owner = t.owner;
+  if (t.color) r.color = t.color;
+  if (t.style) r.shape = t.style;
+  if (t.note) r.note = t.note;
+  if (t.issue) r.issue = t.issue;
+  return r;
+}
+function toPlain(f){
+  const o = { name: f.name };
+  if (f.owner) o.owner = f.owner;
+  if (f.description) o.description = f.description;
+  const c = f.calendar, cal = {};
+  if (c.fy !== 4) cal.fiscal_year_start = c.fy;
+  if (c.weekStart !== "mon") cal.week_start = c.weekStart;
+  if (c.holidays !== "jp") cal.holidays = c.holidays;
+  if (c.extra.length) cal.extra_holidays = c.extra.slice();
+  if (Object.keys(cal).length) o.calendar = cal;
+  const v = f.view, view = { scale: v.scale };
+  if (v.start) view.start = v.start;
+  if (v.end) view.end = v.end;
+  if (!v.title) view.title = false;
+  if (!v.labels) view.label_column = false;
+  if (v.today !== "auto") view.today = v.today;
+  if (v.background !== "white") view.background = v.background;
+  const show = {}; Object.keys(SHOW_DEF).forEach(k => { if (v.show[k] !== SHOW_DEF[k]) show[k] = v.show[k]; });
+  if (Object.keys(show).length) view.show = show;
+  o.view = view;
+  o.groups = f.groups.map(g => {
+    const r = {}; if (g.name) r.name = g.name; if (g.color) r.color = g.color;
+    if (g.rows.length) r.subgroups = g.rows.map(x => {
+      const o = { name: x.name }; if (x.owner) o.owner = x.owner;
+      if (x.tasks.length) o.tasks = x.tasks.map(taskPlain);
+      return o;
+    });
+    return r;
+  });
+  return o;
+}
+const YOPT = () => ({ schema: jsyaml.CORE_SCHEMA });
+const toYaml = f => jsyaml.dump(toPlain(f), { lineWidth: -1, noRefs: true, schema: jsyaml.CORE_SCHEMA });
+function parseYaml(text){ return normalize(jsyaml.load(text, YOPT())); }
+function uid(prefix, taken){ let n = 1; while (taken.has(prefix + n)) n++; return prefix + n; }
+
+/* ---------- schedule math ---------- */
+// 各タスクの開始日・終了日を決める。start を省いたタスクは after のタスクが終わった翌日から始める
+function resolve(f){
+  const byId = new Map(); f.tasks.forEach(t => { if (!byId.has(t.id)) byId.set(t.id, t); });
+  const map = new Map(), errs = new Map(), cyc = new Set(), state = new Map();
+  const visit = id => {
+    if (map.has(id)) return map.get(id);
+    const t = byId.get(id); if (!t) return null;
+    if (state.get(id) === 1){ cyc.add(id); return null; }
+    state.set(id, 1);
+    let aS = null, aE = null;
+    for (const p of t.after){
+      const pt = byId.get(p), r = pt && p !== id ? visit(p) : null; if (!r) continue;
+      const ns = pt.type === "milestone" ? r.s : r.e + 1;
+      aS = aS == null ? ns : Math.max(aS, ns); aE = aE == null ? r.e : Math.max(aE, r.e);
+    }
+    state.set(id, 2);
+    let s = null, e = null, err = "";
+    if (t.type === "milestone"){
+      if (t.date){ s = parseDate(t.date); if (s == null) err = `日付「${t.date}」を読み取れません（例：2026-04-01）`; }
+      else if (aE != null) s = aE;
+      else err = "日付がありません（date か after を書いてください）";
+      e = s;
+    } else {
+      if (t.start){ s = parseDate(t.start); if (s == null) err = `開始日「${t.start}」を読み取れません（例：2026-04-01 / 2026-04）`; }
+      else if (aS != null) s = aS;
+      else err = "開始日がありません（start か after を書いてください）";
+      if (!err){
+        if (t.end){ e = parseDate(t.end, true); if (e == null) err = `終了日「${t.end}」を読み取れません（例：2026-06-30 / 2026-06）`; }
+        else if (t.duration){ const fn = parseDur(t.duration); if (fn) e = fn(s); else err = `期間「${t.duration}」を読み取れません（例：10d / 3w / 2m）`; }
+        else e = s;
+        if (!err && e < s) err = "終了日が開始日より前です";
+      }
+    }
+    const r = err ? null : { s, e, after: aS };
+    map.set(id, r); if (err) errs.set(id, err);
+    return r;
+  };
+  f.tasks.forEach(t => visit(t.id));
+  return { map, errs, cyc };
+}
+const fyOf = (n, fy) => { const o = ymdOf(n); return o.m >= fy ? o.y : o.y - 1; };
+const fyLabel = (y, fy) => fy === 1 ? `${y}年` : `${y}年度`;
+function unitStart(n, sc, cal){
+  if (sc === "week"){ const ws = cal.weekStart === "sun" ? 0 : 1; return n - ((dow(n) - ws + 7) % 7); }
+  const o = ymdOf(n), first = dn(o.y, o.m, 1);
+  if (sc === "month") return first;
+  const off = (o.m - cal.fy + 12) % 12; // 年度の始まりから何か月目か
+  return addMonths(first, -(sc === "quarter" ? off % 3 : off));
+}
+const UNIT_M = { month: 1, quarter: 3, year: 12 };
+const nextUnit = (n, sc, k = 1) => sc === "week" ? n + 7 * k : addMonths(n, UNIT_M[sc] * k);
+const MAXCOLS = 160;
+// 表示範囲と列。範囲を省くとタスクから決め、単位の区切りに合わせて広げる
+function buildAxis(f, res){
+  const sc = f.view.scale, cal = f.calendar;
+  let a = parseDate(f.view.start), b = parseDate(f.view.end, true);
+  const ds = [...res.map.values()].filter(Boolean);
+  if (a == null) a = ds.length ? Math.min(...ds.map(r => r.s)) : (b != null ? b - 90 : todayN());
+  if (b == null) b = ds.length ? Math.max(...ds.map(r => r.e), a) : a + 90;
+  if (b < a) b = a;
+  const start = unitStart(a, sc, cal), cols = [];
+  let c = start;
+  while (c <= b && cols.length < MAXCOLS){ const n = nextUnit(c, sc); cols.push({ s: c, e: n }); c = n; }
+  return { sc, start, end: cols[cols.length - 1].e, cols, truncated: c <= b };
+}
+// 時間軸の見出し（上段・下段）
+function headerTiers(ax, cal){
+  const top = [], bot = [], fy = cal.fy;
+  const fySpans = () => { let y = unitStart(ax.start, "year", cal); while (y < ax.end){ const n = addMonths(y, 12); top.push({ s: Math.max(y, ax.start), e: Math.min(n, ax.end), text: fyLabel(fyOf(y, fy), fy) }); y = n; } };
+  if (ax.sc === "week"){
+    const o = ymdOf(ax.start); let m = dn(o.y, o.m, 1);
+    // 年は最初の月と 1 月にだけ付ける
+    while (m < ax.end){ const n = addMonths(m, 1), q = ymdOf(m); top.push({ s: Math.max(m, ax.start), e: Math.min(n, ax.end), text: !top.length || q.m === 1 ? `${q.y}年${q.m}月` : `${q.m}月`, short: `${q.m}月` }); m = n; }
+    ax.cols.forEach(c => bot.push({ s: c.s, e: c.e, text: fmtMD(c.s), short: String(ymdOf(c.s).d) }));
+  } else if (ax.sc === "month"){
+    fySpans();
+    ax.cols.forEach(c => { const m = ymdOf(c.s).m; bot.push({ s: c.s, e: c.e, text: `${m}月`, short: String(m) }); });
+  } else if (ax.sc === "quarter"){
+    fySpans();
+    ax.cols.forEach(c => { const a = ymdOf(c.s).m, b = ymdOf(c.e - 1).m, q = Math.floor(((a - fy + 12) % 12) / 3) + 1; bot.push({ s: c.s, e: c.e, text: `Q${q}`, sub: `${a}–${b}月` }); });
+  } else {
+    ax.cols.forEach(c => bot.push({ s: c.s, e: c.e, text: fyLabel(fyOf(c.s, fy), fy), short: String(fyOf(c.s, fy)) }));
+  }
+  return { top, bot };
+}
+
+/* ---------- layout (16:9) ---------- */
+const W = 1920, H = 1080, PAD = { l: 48, r: 56, t: 40, b: 36 }, MIN_ROW = 20;
+const FONT = `"BIZ UDPGothic","Yu Gothic UI","Yu Gothic","YuGothic","Meiryo","Hiragino Sans","Noto Sans JP",sans-serif`;
+// 図の色。スライドに貼るので、画面のテーマによらず明るい配色で描く
+const K = { bg: "#FFFFFF", ink: "#1A2233", muted: "#5D6578", faint: "#8A92A3", grid: "#E6E9EE", gridStrong: "#C6CCD6", frame: "#AEB6C5", head: "#EEF1F6", bandB: "#F8F9FB", rowLine: "#E9ECF1", hol: "#EDEFF3", today: "#D93025", dep: "#7A8396", sel: "#1F6FEB", issue: "#B2352A" };
+const mctx = document.createElement("canvas").getContext("2d"), mcache = new Map();
+function tw(text, size, bold){
+  const k = size + (bold ? "b" : "") + "\n" + text; let w = mcache.get(k);
+  if (w == null){ mctx.font = `${bold ? 700 : 400} ${size}px ${FONT}`; w = mctx.measureText(text).width; if (mcache.size > 8000) mcache.clear(); mcache.set(k, w); }
+  return w;
+}
+function clipText(text, size, bold, max){
+  if (tw(text, size, bold) <= max) return text;
+  let lo = 0, hi = text.length;
+  while (lo < hi){ const mid = (lo + hi + 1) >> 1; if (tw(text.slice(0, mid) + "…", size, bold) <= max) lo = mid; else hi = mid - 1; }
+  return lo ? text.slice(0, lo) + "…" : "";
+}
+function wrapText(text, size, bold, max, maxLines){
+  const lines = []; let cur = "";
+  for (const ch of String(text)){
+    if (ch === "\n"){ lines.push(cur); cur = ""; continue; }
+    if (cur && tw(cur + ch, size, bold) > max){ lines.push(cur); cur = ch.trim() ? ch : ""; } else cur += ch;
+  }
+  if (cur) lines.push(cur);
+  if (lines.length > maxLines){ const rest = lines.slice(maxLines - 1).join(""); lines.length = maxLines - 1; lines.push(clipText(rest, size, bold, max)); }
+  return lines;
+}
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+// fixedAx：ドラッグ中は時間軸を止めておく（動かしたタスクで範囲が変わり、目盛りが逃げないように）
+function layout(f, fixedAx){
+  const res = resolve(f), ax = fixedAx || buildAxis(f, res), v = f.view, cal = f.calendar;
+  cal.extraSet = new Set(cal.extra.map(s => parseDate(s)).filter(n => n != null));
+  // グループ → 行 → タスク。行は書いた順に並べ、タスクがなくても残す。src：元の行・グループ
+  const gs = f.groups.map((g, gi) => {
+    const o = { name: g.name, color: hexOf(g.color) || autoColor(gi), gi, src: g, rows: [] };
+    g.rows.forEach((r, ri) => o.rows.push({ name: r.name, own: r.owner, items: r.tasks.slice(), g: o, ri, src: r }));
+    return o;
+  });
+  const groups = gs.filter(g => g.rows.length), rows = groups.flatMap(g => g.rows);
+  const tiers = headerTiers(ax, cal);
+  const titleH = v.title ? 66 : 0, headH = tiers.top.length ? 80 : 50;
+  const headTop = PAD.t + titleH, bodyTop = headTop + headH;
+  const tdN = !v.show.today ? null : v.today === "auto" ? todayN() : parseDate(v.today);
+  const todayOn = tdN != null && tdN >= ax.start && tdN < ax.end;
+  const reserve = (todayOn ? 30 : 0) + (v.show.legend ? 40 : 0);
+  const avail = H - PAD.b - reserve - bodyTop;
+  // 行が少ないときも枠いっぱいに広げる（スライドに貼ったときに下が空かないように）。広げすぎないよう上限を設ける
+  const rowH = rows.length ? Math.min(110, avail / rows.length) : 0;
+  const bodyBot = bodyTop + rowH * rows.length;
+  const labelF = clamp(rowH * 0.38, 10, 22), ownerF = Math.max(10, labelF * 0.84), groupF = clamp(rowH * 0.38, 12, 22);
+  const barH = clamp(rowH * 0.58, 8, 48), barF = clamp(barH * 0.46, 10, 20);
+  // 左の列の幅：文字の長さに合わせる（上限あり）
+  // 名前のあるグループがなければ、グループの列は出さない
+  const showGroupCol = groups.some(g => g.name);
+  const groupColW = showGroupCol ? clamp(Math.max(0, ...groups.map(g => tw(g.name, groupF, true))) + 34, 96, 230) : 0;
+  rows.forEach(r => {
+    // タスクが 1 件以下の行は「1 タスク 1 行」として扱う（日付を矢羽根の横に出す）
+    r.multi = r.items.length > 1 || !v.labels;
+    r.label = r.name;
+    // 項目名の右の担当：行の担当。なければ 1 件だけのタスクの担当
+    r.owner = !v.show.owner ? "" : r.own || (r.items.length === 1 ? r.items[0].owner : "");
+  });
+  const lw = Math.max(0, ...rows.map(r => tw(r.label, labelF, false)));
+  const ow = Math.max(0, ...rows.map(r => r.owner ? tw(r.owner, ownerF, false) : 0));
+  const labelColW = v.labels ? clamp(lw + (ow ? ow + 20 : 0) + 30, 170, 540) : 0;
+  const chartX0 = PAD.l + groupColW + labelColW, chartX1 = W - PAD.r;
+  const ppd = (chartX1 - chartX0) / (ax.end - ax.start);
+  const x = d => chartX0 + (d - ax.start) * ppd;
+  const items = new Map(), rowOf = new Map();
+  rows.forEach((r, i) => {
+    r.i = i; r.y = bodyTop + i * rowH; r.cy = r.y + rowH / 2;
+    r.items.forEach(t => {
+      rowOf.set(t.id, i);
+      const rr = res.map.get(t.id); if (!rr) return;
+      const color = hexOf(t.color) || r.g.color;
+      if (t.type === "milestone"){
+        if (rr.s < ax.start || rr.s >= ax.end) return;
+        const size = clamp(barH * 0.95, 10, 30);
+        items.set(t.id, { t, ms: true, cx: x(rr.s + 0.5), cy: r.cy, size, row: r, color, s: rr.s, e: rr.e });
+      } else {
+        if (rr.e < ax.start || rr.s >= ax.end) return;
+        const x0 = x(Math.max(rr.s, ax.start)), x1 = x(Math.min(rr.e + 1, ax.end)), w = x1 - x0;
+        // 五角形（pentagon）は左に切り込みがなく、先端は終了日で止める（次のタスクに食い込まない）
+        const d = t.style === "bar" ? 0 : Math.min(barH * 0.34, Math.max(w * 0.8, 1)), pent = t.style === "pentagon";
+        items.set(t.id, { t, x0, x1, w, d, g: pent ? d : 0.4 * d, flat: pent, cy: r.cy, h: barH, row: r, color, cutL: rr.s < ax.start, cutR: rr.e + 1 > ax.end, s: rr.s, e: rr.e });
+      }
+    });
+  });
+  return { f, res, ax, tiers, groups, rows, items, rowOf, x, ppd, rowH, labelF, ownerF, groupF, barH, barF, titleH, headTop, headH, bodyTop, bodyBot, groupColW, labelColW, chartX0, chartX1, todayN: todayOn ? tdN : null, cal };
+}
+
+/* ---------- validation ---------- */
+function validate(f, L){
+  const out = [], push = (level, msg, task) => out.push({ level, msg, task });
+  const ids = new Map(); f.tasks.forEach(t => ids.set(t.id, (ids.get(t.id) || 0) + 1));
+  ids.forEach((c, id) => { if (c > 1) push("bad", `タスクID「${id}」が重複しています。`, id); });
+  (f.notes || []).forEach(n => push(n.level, n.msg, n.id));
+  if (!f.tasks.length) push("warn", "タスクがまだありません。");
+  if (f.view.start && parseDate(f.view.start) == null) push("bad", `表示範囲の始まり「${f.view.start}」を読み取れません（例：2026-04）。`);
+  if (f.view.end && parseDate(f.view.end, true) == null) push("bad", `表示範囲の終わり「${f.view.end}」を読み取れません（例：2027-03）。`);
+  if (f.view.start && f.view.end && parseDate(f.view.end, true) < parseDate(f.view.start)) push("warn", "表示範囲の終わりが始まりより前です。");
+  if (f.view.show.today && f.view.today !== "auto" && parseDate(f.view.today) == null) push("warn", `本日の線の日付「${f.view.today}」を読み取れません。`);
+  f.calendar.extra.forEach(s => { if (parseDate(s) == null) push("warn", `追加の休日「${s}」を読み取れません（例：2026-12-29）。`); });
+  // after をたどって自分に戻ってくるタスク（循環の輪に入っているものすべて）
+  const byId = new Map(f.tasks.map(t => [t.id, t])), inCycle = new Set();
+  if (L.res.cyc.size) f.tasks.forEach(t => {
+    const seen = new Set(), stack = [...t.after];
+    while (stack.length){ const p = stack.pop(); if (p === t.id){ inCycle.add(t.id); break; } if (seen.has(p)) continue; seen.add(p); stack.push(...(byId.get(p)?.after || [])); }
+  });
+  f.tasks.forEach(t => {
+    const nm = t.label || t.id;
+    if (!t.label.trim()) push("warn", `「${t.id}」に名前がありません。`, t.id);
+    const err = L.res.errs.get(t.id);
+    if (inCycle.has(t.id)) push("bad", `「${nm}」の前後関係（after）が循環しています。`, t.id);
+    else if (err) push("bad", `「${nm}」：${err}。`, t.id);
+    t.after.forEach(p => { if (p === t.id) push("bad", `「${nm}」の after に自分自身が入っています。`, t.id); else if (!ids.has(p)) push("bad", `「${nm}」の前のタスク「${p}」はありません。`, t.id); });
+    const r = L.res.map.get(t.id);
+    if (r && r.after != null && (t.start || t.date)){
+      const need = t.type === "milestone" ? r.after - 1 : r.after;
+      if (r.s < need) push("warn", `「${nm}」が、前のタスクが終わる前に始まっています（前のタスクは ${fmtJ(need - 1)} に終わります）。`, t.id);
+    }
+    if (r && !L.items.has(t.id)) push("info", `「${nm}」は表示範囲の外にあるため描かれていません。`, t.id);
+    if (r && t.type === "task" && !t.end && !t.duration) push("info", `「${nm}」に終了日（end か duration）がないので、1 日として描いています。`, t.id);
+    if (t.progress != null && (t.progress < 0 || t.progress > 100)) push("warn", `「${nm}」の進捗は 0〜100 で書いてください。`, t.id);
+  });
+  if (L.rows.length && L.rowH < MIN_ROW) push("warn", `中グループが多く、スライドに入りきりません（${L.rows.length} 個）。表示範囲やタスクをしぼるか、タスクを同じ中グループにまとめてください。`);
+  if (L.ax.truncated) push("warn", `表示範囲が長すぎるため、${MAXCOLS} 列までで切っています。単位を大きくしてください。`);
+  else if (L.ax.cols.length > 60) push("info", `列が ${L.ax.cols.length} 列あり、見出しが読みにくくなっています。単位を大きくすると読みやすくなります。`);
+  f.groups.forEach((g, i) => { if (!g.rows.length) push("info", `グループ「${g.name || i + 1 + " 番目"}」には中グループがありません（図には出しません）。`); });
+  const rank = { bad: 0, warn: 1, info: 2 };
+  return out.sort((a, b) => rank[a.level] - rank[b.level]);
+}
+
+/* ---------- render ---------- */
+// 矢羽根：右がとがり、左に切り込み。表示範囲で切れた端は平らにする。
+// 先端は終了日より少し右へ出し、次の矢羽根の切り込みと、すき間をあけてかみ合うようにする
+function shapePath(it){
+  const { x0, x1, cy, h, d, g, cutL, cutR } = it, t = cy - h / 2, b = cy + h / 2;
+  if (it.t.style === "bar"){
+    const r = Math.min(h * 0.22, (x1 - x0) / 2), rl = cutL ? 0 : r, rr = cutR ? 0 : r;
+    return `M${x0 + rl},${t}H${x1 - rr}${rr ? `Q${x1},${t} ${x1},${t + rr}` : ""}V${b - rr}${rr ? `Q${x1},${b} ${x1 - rr},${b}` : ""}H${x0 + rl}${rl ? `Q${x0},${b} ${x0},${b - rl}` : ""}V${t + rl}${rl ? `Q${x0},${t} ${x0 + rl},${t}` : ""}Z`;
+  }
+  const right = cutR ? `L${x1},${t}L${x1},${b}` : `L${x1 - g},${t}L${x1 - g + d},${cy}L${x1 - g},${b}`;
+  const left = cutL || it.flat ? `L${x0},${b}` : `L${x0},${b}L${x0 + d},${cy}`;
+  return `M${x0},${t}${right}${left}Z`;
+}
+const r1 = n => Math.round(n * 10) / 10;
+const T = (x, y, s, size, fill, extra = "") => `<text x="${r1(x)}" y="${r1(y)}" font-size="${r1(size)}" fill="${fill}"${extra}>${esc(s)}</text>`;
+const mid = (cy, size) => cy + size * 0.36; // 文字の縦の中央に合わせるベースライン
+function itemEnd(it){ return it.ms ? it.cx + it.size / 2 : it.cutR ? it.x1 : it.x1 - it.g + it.d; }
+function depIn(it){ return it.ms ? it.cx - it.size / 2 : it.x0 + (it.cutL || it.flat ? 0 : it.d * 0.6); } // 依存の矢印が入るところ
+// o.export：書き出し用（選択や編集用の当たり判定を入れない）/ o.sel：選択中のタスク / o.zoom：画面の拡大率
+function renderSvg(L, o = {}){
+  const { f, ax, rows, items, x } = L, v = f.view, ex = !!o.export, S = [];
+  const { chartX0: cx0, chartX1: cx1, headTop, bodyTop, bodyBot, rowH } = L;
+  const head = ex
+    ? `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" font-family='${FONT}'>`
+    : `<svg class="sheet" viewBox="0 0 ${W} ${H}" width="${Math.round(W * o.zoom)}" height="${Math.round(H * o.zoom)}" font-family='${FONT}' role="img" aria-label="${esc(f.name)}のスケジュール">`;
+  S.push(`<defs><marker id="dep-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0.5L8,4L0,7.5Z" fill="${K.dep}"/></marker>${ex ? "" : `<marker id="dep-arrow-sel" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="5" markerHeight="5" orient="auto"><path d="M0,0.5L8,4L0,7.5Z" fill="${K.sel}"/></marker>`}</defs>`);
+  if (v.background !== "transparent") S.push(`<rect width="${W}" height="${H}" fill="${K.bg}"/>`);
+  // 題名
+  if (v.title){
+    const ownerW = f.owner ? tw(f.owner, 20, false) + 24 : 0;
+    S.push(T(PAD.l, PAD.t + 32, clipText(f.name, 34, true, cx1 - PAD.l - ownerW), 34, K.ink, ` font-weight="700"`));
+    if (f.owner) S.push(T(cx1, PAD.t + 32, f.owner, 20, K.muted, ` text-anchor="end"`));
+  }
+  if (!rows.length){
+    S.push(T(W / 2, H / 2, "タスクがまだありません", 24, K.faint, ` text-anchor="middle"`));
+    return head + S.join("") + "</svg>";
+  }
+  const left = PAD.l, gx1 = PAD.l + L.groupColW;
+  // 見出し
+  S.push(`<rect x="${left}" y="${headTop}" width="${cx1 - left}" height="${L.headH}" fill="${K.head}"/>`);
+  const tierY = L.tiers.top.length ? [headTop, headTop + 38, bodyTop] : [headTop, headTop, bodyTop];
+  if (L.tiers.top.length){
+    S.push(`<line x1="${cx0}" y1="${tierY[1]}" x2="${cx1}" y2="${tierY[1]}" stroke="${K.gridStrong}"/>`);
+    L.tiers.top.forEach(c => {
+      const a = x(c.s), b = x(c.e), w = b - a;
+      if (c.s > ax.start) S.push(`<line x1="${r1(a)}" y1="${tierY[0]}" x2="${r1(a)}" y2="${tierY[1]}" stroke="${K.gridStrong}"/>`);
+      const t = tw(c.text, 19, true) + 10 <= w ? c.text : c.short && tw(c.short, 19, true) + 8 <= w ? c.short : "";
+      if (t) S.push(T(a + w / 2, mid((tierY[0] + tierY[1]) / 2, 19), t, 19, K.ink, ` font-weight="700" text-anchor="middle"`));
+    });
+  }
+  const colW = (cx1 - cx0) / ax.cols.length;
+  const botF = clamp(colW * 0.36, 12, L.tiers.top.length ? 19 : 22);
+  L.tiers.bot.forEach(c => {
+    const a = x(c.s), b = x(c.e), w = b - a, cyh = (tierY[1] + tierY[2]) / 2;
+    if (c.s > ax.start) S.push(`<line x1="${r1(a)}" y1="${tierY[1]}" x2="${r1(a)}" y2="${tierY[2]}" stroke="${K.gridStrong}"/>`);
+    const bold = !L.tiers.top.length ? ` font-weight="700"` : "";
+    if (c.sub && tw(c.text + " " + c.sub, botF, false) + 14 <= w){
+      const tw1 = tw(c.text, botF, true), tw2 = tw(c.sub, botF * 0.8, false), x0 = a + w / 2 - (tw1 + 6 + tw2) / 2;
+      S.push(T(x0, mid(cyh, botF), c.text, botF, K.ink, ` font-weight="700"`) + T(x0 + tw1 + 6, mid(cyh, botF), c.sub, botF * 0.8, K.muted));
+    } else {
+      const t = tw(c.text, botF, !!bold) + 6 <= w ? c.text : c.short && tw(c.short, botF, !!bold) + 4 <= w ? c.short : "";
+      if (t) S.push(T(a + w / 2, mid(cyh, botF), t, botF, K.ink, bold + ` text-anchor="middle"`));
+    }
+  });
+  // 本体：グループの帯
+  L.groups.forEach((g, gi) => {
+    const y0 = g.rows[0].y, h = g.rows.length * rowH;
+    if (gi % 2) S.push(`<rect x="${left}" y="${r1(y0)}" width="${cx1 - left}" height="${r1(h)}" fill="${K.bandB}"/>`);
+  });
+  // 休日の網掛け（週の表示だけ）
+  if (ax.sc === "week"){
+    let runS = null;
+    const flush = e => { if (runS != null){ S.push(`<rect x="${r1(x(runS))}" y="${r1(bodyTop)}" width="${r1(x(e) - x(runS))}" height="${r1(bodyBot - bodyTop)}" fill="${K.hol}"/>`); runS = null; } };
+    for (let d = ax.start; d < ax.end; d++){
+      const off = dow(d) === 0 || dow(d) === 6 || !!holidayName(d, L.cal);
+      if (off && runS == null) runS = d; else if (!off) flush(d);
+    }
+    flush(ax.end);
+  }
+  // 縦の目盛り線
+  const topB = new Set(L.tiers.top.map(c => c.s));
+  ax.cols.forEach(c => { if (c.s > ax.start) S.push(`<line x1="${r1(x(c.s))}" y1="${r1(bodyTop)}" x2="${r1(x(c.s))}" y2="${r1(bodyBot)}" stroke="${topB.has(c.s) ? K.gridStrong : K.grid}"/>`); });
+  L.tiers.top.forEach(c => { if (c.s > ax.start && !ax.cols.some(k => k.s === c.s)) S.push(`<line x1="${r1(x(c.s))}" y1="${r1(bodyTop)}" x2="${r1(x(c.s))}" y2="${r1(bodyBot)}" stroke="${K.gridStrong}"/>`); });
+  // 行の区切り・グループの列・項目の列
+  rows.forEach((r, i) => {
+    if (i && r.g === rows[i - 1].g) S.push(`<line x1="${gx1}" y1="${r1(r.y)}" x2="${cx1}" y2="${r1(r.y)}" stroke="${K.rowLine}"/>`);
+  });
+  L.groups.forEach((g, gi) => {
+    const y0 = g.rows[0].y, h = g.rows.length * rowH;
+    if (gi) S.push(`<line x1="${left}" y1="${r1(y0)}" x2="${cx1}" y2="${r1(y0)}" stroke="${K.gridStrong}"/>`);
+    if (L.groupColW){
+      S.push(`<rect x="${left}" y="${r1(y0)}" width="${L.groupColW}" height="${r1(h)}" fill="${mix(g.color, "#FFFFFF", 0.87)}"/><rect x="${left}" y="${r1(y0)}" width="6" height="${r1(h)}" fill="${g.color}"/>`);
+      const lh = L.groupF * 1.3, lines = wrapText(g.name, L.groupF, true, L.groupColW - 28, Math.max(1, Math.floor((h - 6) / lh)));
+      lines.forEach((ln, k) => S.push(T(left + 18, mid(y0 + h / 2 + (k - (lines.length - 1) / 2) * lh, L.groupF), ln, L.groupF, K.ink, ` font-weight="700"`)));
+    }
+  });
+  if (L.labelColW){
+    rows.forEach(r => {
+      const ow = r.owner ? tw(r.owner, L.ownerF, false) + 14 : 0, lx = gx1 + 14;
+      S.push(T(lx, mid(r.cy, L.labelF), clipText(r.label, L.labelF, false, L.labelColW - 26 - ow), L.labelF, K.ink));
+      if (r.owner) S.push(T(cx0 - 12, mid(r.cy, L.ownerF), clipText(r.owner, L.ownerF, false, L.labelColW / 2), L.ownerF, K.muted, ` text-anchor="end"`));
+    });
+    S.push(`<line x1="${cx0}" y1="${headTop}" x2="${cx0}" y2="${r1(bodyBot)}" stroke="${K.frame}"/>`);
+  }
+  if (L.groupColW && L.labelColW) S.push(`<line x1="${gx1}" y1="${r1(bodyTop)}" x2="${gx1}" y2="${r1(bodyBot)}" stroke="${K.gridStrong}"/>`);
+  S.push(`<line x1="${left}" y1="${r1(bodyTop)}" x2="${cx1}" y2="${r1(bodyTop)}" stroke="${K.frame}"/>`);
+  S.push(`<rect x="${left}" y="${headTop}" width="${cx1 - left}" height="${r1(bodyBot - headTop)}" fill="none" stroke="${K.frame}" stroke-width="1.2"/>`);
+  // 行の当たり判定（ダブルクリックでタスクを追加）
+  if (!ex) rows.forEach(r => S.push(`<rect class="rowhit" data-row="${r.i}" x="${cx0}" y="${r1(r.y)}" width="${r1(cx1 - cx0)}" height="${r1(rowH)}" fill="transparent"/>`));
+  if (!ex){
+    // 項目名・グループ名の当たり判定：クリックで選択・ダブルクリックで名前を変える・上下にドラッグで並べ替え
+    if (L.labelColW) rows.forEach(r => S.push(`<g class="lab" data-rowlab="${r.i}" tabindex="0" role="button" aria-label="中グループ「${esc(r.label)}」"><rect class="lab-hit" x="${gx1}" y="${r1(r.y)}" width="${r1(L.labelColW)}" height="${r1(rowH)}" fill="transparent"/><title>クリックで選択・ダブルクリックで名前を変更・上下にドラッグで並べ替え</title></g>`));
+    if (L.groupColW) L.groups.forEach((g, k) => S.push(`<g class="lab" data-grplab="${k}" tabindex="0" role="button" aria-label="グループ「${esc(g.name)}」"><rect class="lab-hit" x="${left}" y="${r1(g.rows[0].y)}" width="${L.groupColW}" height="${r1(g.rows.length * rowH)}" fill="transparent"/><title>クリックで選択・ダブルクリックで名前を変更・上下にドラッグで並べ替え</title></g>`));
+    // 選んでいる行・グループ
+    const sr = o.selRow != null ? rows[o.selRow] : null, sg = o.selGrp != null ? L.groups[o.selGrp] : null;
+    if (sr) S.push(`<rect x="${gx1 + 1}" y="${r1(sr.y + 1)}" width="${r1(cx1 - gx1 - 2)}" height="${r1(rowH - 2)}" fill="${K.sel}" fill-opacity=".07" stroke="${K.sel}" stroke-width="2.5" pointer-events="none"/>`);
+    if (sg) S.push(`<rect x="${left + 1}" y="${r1(sg.rows[0].y + 1)}" width="${r1(cx1 - left - 2)}" height="${r1(sg.rows.length * rowH - 2)}" fill="${K.sel}" fill-opacity=".05" stroke="${K.sel}" stroke-width="2.5" pointer-events="none"/>`);
+  }
+  // ドラッグ中に移る先の行
+  if (!ex && o.dropRow != null && rows[o.dropRow]){ const r = rows[o.dropRow]; S.push(`<rect x="${left}" y="${r1(r.y)}" width="${cx1 - left}" height="${r1(rowH)}" fill="${K.sel}" fill-opacity=".1" stroke="${K.sel}" stroke-width="2" pointer-events="none"/>`); }
+  // 行・グループを並べ替えるときの入る位置
+  if (!ex && o.dropLine) S.push(`<line x1="${r1(o.dropLine.x0)}" y1="${r1(o.dropLine.y)}" x2="${cx1}" y2="${r1(o.dropLine.y)}" stroke="${K.sel}" stroke-width="4" stroke-linecap="round" pointer-events="none"/>`);
+  // 依存の矢印（同じ行で続いているものは描かない）。画面では、太い透明の線で選べるようにする
+  let selDepGeo = null;
+  if (v.show.dependencies){
+    const hw = Math.max(10, 12 / (o.zoom || 1));
+    f.tasks.forEach(t => {
+      const b = items.get(t.id); if (!b) return;
+      t.after.forEach(p => {
+        const a = items.get(p); if (!a || a === b) return;
+        const sx = itemEnd(a), sy = a.cy, tx = depIn(b), ty = b.cy;
+        if (a.row === b.row) return;
+        let d, s0, m;
+        if (tx - sx >= 16){ const mx = Math.max(sx + 6, tx - 12); d = `M${r1(sx)},${r1(sy)}H${r1(mx)}V${r1(ty)}H${r1(tx)}`; s0 = [sx, sy]; m = [mx, (sy + ty) / 2]; }
+        else {
+          // 間が詰まっているときは、前のタスクの下（上）の辺の終わり近くから出して、行の境目を回る
+          const down = ty > sy, yy = down ? a.row.y + rowH : a.row.y;
+          const ox = a.ms ? a.cx : Math.max(a.x0 + 2, (a.cutR ? a.x1 : a.x1 - a.g) - 6), oy = sy + (down ? 1 : -1) * (a.ms ? a.size : a.h) / 2;
+          const turn = Math.min(ox, tx - 12);
+          d = `M${r1(ox)},${r1(oy)}V${r1(yy)}H${r1(turn)}V${r1(ty)}H${r1(tx)}`; s0 = [ox, oy]; m = [turn, (yy + ty) / 2];
+        }
+        const sel = !ex && o.selDep && o.selDep.from === p && o.selDep.to === t.id;
+        if (sel) selDepGeo = { s: s0, e: [tx, ty], m };
+        S.push(`<path${sel ? ` class="depsel"` : ""} d="${d}" fill="none" stroke="${sel ? K.sel : K.dep}" stroke-width="${sel ? 2.6 : 1.4}" stroke-linejoin="round" marker-end="url(#${sel ? "dep-arrow-sel" : "dep-arrow"})" pointer-events="none"/>`);
+        if (!ex) S.push(`<path class="dephit" data-dep-from="${esc(p)}" data-dep-to="${esc(t.id)}" d="${d}" fill="none" stroke="transparent" stroke-width="${r1(hw)}" pointer-events="stroke"><title>クリックで選択（Delete で削除・端をドラッグでつなぎ直す）</title></path>`);
+      });
+    });
+  }
+  // 今日の線
+  if (L.todayN != null){
+    const tx = x(L.todayN + 0.5);
+    S.push(`<line x1="${r1(tx)}" y1="${r1(bodyTop - 4)}" x2="${r1(tx)}" y2="${r1(bodyBot + 4)}" stroke="${K.today}" stroke-width="2" stroke-dasharray="6 4" pointer-events="none"/>`);
+    const lab = `今日 ${fmtMD(L.todayN)}`, w = tw(lab, 15, true) + 18, lx = clamp(tx - w / 2, left, cx1 - w);
+    S.push(`<rect x="${r1(lx)}" y="${r1(bodyBot + 5)}" width="${r1(w)}" height="24" rx="12" fill="${K.today}"/>` + T(lx + w / 2, mid(bodyBot + 17, 15), lab, 15, "#FFFFFF", ` font-weight="700" text-anchor="middle"`));
+  }
+  // タスクとマイルストーン
+  let ci = 0;
+  rows.forEach(r => {
+    const its = r.items.map(t => items.get(t.id)).filter(Boolean).sort((a, b) => (a.ms ? a.cx : a.x0) - (b.ms ? b.cx : b.x0));
+    its.forEach((it, k) => {
+      const t = it.t, nextX = k + 1 < its.length ? (its[k + 1].ms ? its[k + 1].cx - its[k + 1].size / 2 : its[k + 1].x0) : cx1;
+      const attrs = ex ? "" : ` class="item" data-task="${esc(t.id)}" tabindex="0" aria-label="${esc(t.label || t.id)}"`;
+      let s = `<g${attrs}>`;
+      if (it.ms){
+        const h = it.size / 2;
+        s += `<path class="shape" d="M${r1(it.cx)},${r1(it.cy - h)}L${r1(it.cx + h)},${r1(it.cy)}L${r1(it.cx)},${r1(it.cy + h)}L${r1(it.cx - h)},${r1(it.cy)}Z" fill="${it.color}" stroke="#FFFFFF" stroke-width="1.5"/>`;
+        // ◆ の右に名前と日付
+        const txt = (t.label ? t.label + " " : "") + fmtMD(it.s), fs = clamp(L.barF * 0.95, 11, 19);
+        const room = nextX - (it.cx + h + 6) - 4, tx = it.cx + h + 6;
+        const lab = clipText(txt, fs, true, Math.max(0, room));
+        if (lab) s += T(tx, mid(it.cy, fs), lab, fs, K.ink, ` font-weight="700"`);
+        else { const t2 = clipText(txt, fs, true, it.cx - h - 6 - Math.max(cx0, k ? itemEnd(its[k - 1]) : cx0)); if (t2) s += T(it.cx - h - 6, mid(it.cy, fs), t2, fs, K.ink, ` text-anchor="end" font-weight="700"`); }
+      } else {
+        const d = shapePath(it), id = "cp" + (ci++), tc = textOn(it.color);
+        s += `<path class="shape" d="${d}" fill="${it.color}"/>`;
+        const p = t.progress;
+        if (v.show.progress && p != null && p > 0){
+          const pw = p >= 100 ? it.w + it.d + 2 : it.w * clamp(p, 0, 100) / 100;
+          s += `<clipPath id="${id}"><path d="${d}"/></clipPath><rect x="${r1(it.x0)}" y="${r1(it.cy - it.h / 2)}" width="${r1(pw)}" height="${r1(it.h)}" fill="${mix(it.color, "#000000", 0.3)}" clip-path="url(#${id})"/>`;
+        }
+        // 名前：矢羽根の中に。入らなければ右の外、それも無理なら省略
+        let outX = itemEnd(it);
+        if (t.label){
+          const inL = it.x0 + (it.cutL || it.flat ? 8 : it.d + 6), inR = (it.cutR ? it.x1 - 8 : it.x1 - it.g + it.d * 0.3), room = inR - inL, fs = L.barF;
+          if (tw(t.label, fs, true) <= room) s += T((inL + inR) / 2, mid(it.cy, fs), t.label, fs, tc, ` font-weight="700" text-anchor="middle"`);
+          else {
+            const ox = itemEnd(it) + 6, oroom = nextX - ox - 6;
+            if (tw(t.label, fs, true) <= oroom){ s += T(ox, mid(it.cy, fs), t.label, fs, K.ink, ` font-weight="700"`); outX = ox + tw(t.label, fs, true); }
+            else { const c = clipText(t.label, fs, true, Math.max(room, oroom)); if (c && room >= oroom) s += T(inL, mid(it.cy, fs), c, fs, tc, ` font-weight="700"`); else if (c){ s += T(ox, mid(it.cy, fs), c, fs, K.ink, ` font-weight="700"`); outX = ox + tw(c, fs, true); } }
+          }
+        }
+        // 日付：1 タスク 1 行のときだけ、名前の右（入らなければ左）に
+        if (!r.multi && v.show.dates){
+          const txt = `${fmtMD(it.s)}–${fmtMD(it.e)}`, fs = clamp(L.barF * 0.85, 11, 17), w = tw(txt, fs, false);
+          if (outX + 8 + w <= cx1) s += T(outX + 8, mid(it.cy, fs), txt, fs, K.muted);
+          else if (it.x0 - 8 - w >= cx0) s += T(it.x0 - 8, mid(it.cy, fs), txt, fs, K.muted, ` text-anchor="end"`);
+        }
+        if (!ex){
+          // 端の当たり判定。縮小表示でもつかめるよう、画面上で 12px 以上にする（短いタスクは右端だけ）
+          const top = it.cy - it.h / 2, hw = Math.max(10, 12 / (o.zoom || 1));
+          if (it.w > hw * 2.5) s += `<rect class="rz" data-rz="l" x="${r1(it.x0 - hw / 2)}" y="${r1(top)}" width="${r1(hw)}" height="${r1(it.h)}" fill="transparent"/>`;
+          const re = it.cutR ? it.x1 : it.x1 - it.g + it.d;
+          s += `<rect class="rz" data-rz="r" x="${r1(Math.max(it.x0 + it.w / 2, re - hw))}" y="${r1(top)}" width="${r1(hw + 2)}" height="${r1(it.h)}" fill="transparent"/>`;
+        }
+      }
+      // 課題のしるし（画面だけ）
+      if (!ex && t.issue){
+        const ix = it.ms ? it.cx + it.size / 2 - 2 : Math.min(itemEnd(it), it.x1) - 4, iy = it.cy - (it.ms ? it.size : it.h) / 2 - 6;
+        s += `<g pointer-events="none"><rect x="${r1(ix - 7)}" y="${r1(iy - 7)}" width="14" height="14" rx="3" fill="${K.issue}" stroke="#FFFFFF"/><path d="M${r1(ix)},${r1(iy - 3.8)}v4.6" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round"/><circle cx="${r1(ix)}" cy="${r1(iy + 3.8)}" r="1.1" fill="#FFFFFF"/></g>`;
+      }
+      S.push(s + `</g>`);
+    });
+  });
+  // 選択の表示と「＋」（画面だけ）
+  if (!ex && o.sel && items.has(o.sel)){
+    const it = items.get(o.sel);
+    if (it.ms){ const h = it.size / 2 + 5; S.push(`<path d="M${r1(it.cx)},${r1(it.cy - h)}L${r1(it.cx + h)},${r1(it.cy)}L${r1(it.cx)},${r1(it.cy + h)}L${r1(it.cx - h)},${r1(it.cy)}Z" fill="none" stroke="${K.sel}" stroke-width="2.5" pointer-events="none"/>`); }
+    else {
+      S.push(`<path d="${shapePath(it)}" fill="none" stroke="${K.sel}" stroke-width="3" stroke-linejoin="round" pointer-events="none"/>`);
+      const top = it.cy - it.h / 2;
+      [it.x0, it.cutR ? it.x1 : it.x1 - it.g].forEach(gx => S.push(`<rect x="${r1(gx - 3)}" y="${r1(top + it.h * 0.2)}" width="6" height="${r1(it.h * 0.6)}" rx="2" fill="#FFFFFF" stroke="${K.sel}" stroke-width="1.6" pointer-events="none"/>`));
+    }
+    // 「＋」：クリックで続くタスクを追加、別のタスクへドラッグで依存をつなぐ
+    const px = Math.min(itemEnd(it) + 18, cx1 + 22);
+    S.push(`<g class="plus" data-plus="${esc(o.sel)}" role="button" aria-label="続くタスクを追加"><circle cx="${r1(px)}" cy="${r1(it.cy)}" r="11" fill="#FFFFFF" stroke="${K.sel}" stroke-width="1.6"/><path d="M${r1(px - 5)},${r1(it.cy)}h10M${r1(px)},${r1(it.cy - 5)}v10" stroke="${K.sel}" stroke-width="1.8" stroke-linecap="round"/><title>クリックで続くタスクを追加・別のタスクへドラッグで依存をつなぐ</title></g>`);
+  }
+  // 選んだ行・グループの「＋」：行の下に行を、グループの下にグループを足す（画面だけ）
+  // 縮小表示でも押せるよう、画面上で 18px 前後にする
+  const ar = Math.max(11, 9 / (o.zoom || 1)), ap = ar * 0.45;
+  const addBtn = (kind, cx, cy, label) => `<g class="plus" data-add="${kind}" role="button" aria-label="${label}"><circle cx="${r1(cx)}" cy="${r1(cy)}" r="${r1(ar)}" fill="#FFFFFF" stroke="${K.sel}" stroke-width="${r1(ar * 0.15)}"/><path d="M${r1(cx - ap)},${r1(cy)}h${r1(ap * 2)}M${r1(cx)},${r1(cy - ap)}v${r1(ap * 2)}" stroke="${K.sel}" stroke-width="${r1(ar * 0.17)}" stroke-linecap="round"/><title>${label}</title></g>`;
+  if (!ex && o.addRow != null && rows[o.addRow] && L.labelColW){ const r = rows[o.addRow]; S.push(addBtn("row", gx1 + ar + 8, r.y + rowH, "下に中グループを追加")); }
+  if (!ex && o.selGrp != null && L.groups[o.selGrp]){ const g = L.groups[o.selGrp]; S.push(addBtn("group", left + ar + 8, g.rows[0].y + g.rows.length * rowH, "下にグループを追加")); }
+  // 選んだ依存の矢印：両端のつまみ（ドラッグでつなぎ直す）と ✕（削除）
+  if (selDepGeo){
+    const { s: [sx, sy], e: [tx, ty], m: [mx, my] } = selDepGeo;
+    const knob = (end, x0, y0) => `<circle class="depend" data-dep-end="${end}" cx="${r1(x0)}" cy="${r1(y0)}" r="7" fill="#FFFFFF" stroke="${K.sel}" stroke-width="2.2"><title>ドラッグで${end === "from" ? "前のタスク" : "後のタスク"}を変える</title></circle>`;
+    S.push(knob("from", sx, sy) + knob("to", tx, ty));
+    S.push(`<g class="depdel" data-dep-del="1" role="button" aria-label="依存を削除"><circle cx="${r1(mx)}" cy="${r1(my)}" r="10" fill="#FFFFFF" stroke="${K.sel}" stroke-width="1.6"/><path d="M${r1(mx - 4)},${r1(my - 4)}l8,8M${r1(mx + 4)},${r1(my - 4)}l-8,8" stroke="${K.sel}" stroke-width="1.8" stroke-linecap="round"/><title>依存を削除（Delete）</title></g>`);
+  }
+  // 凡例
+  if (v.show.legend){
+    let lx = left; const ly = H - PAD.b - 12, fs = 18;
+    const chip = (sym, label) => { S.push(sym(lx) + T(lx + 30, mid(ly, fs), label, fs, K.ink)); lx += 30 + tw(label, fs, false) + 28; };
+    L.groups.filter(g => g.name).forEach(g => chip(x0 => `<path d="M${x0},${ly - 9}h15l6,9l-6,9h-15l6,-9z" fill="${g.color}"/>`, g.name));
+    if (f.tasks.some(t => t.type === "milestone" && items.has(t.id))) chip(x0 => `<path d="M${x0 + 11},${ly - 10}l10,10l-10,10l-10,-10z" fill="${K.ink}"/>`, "マイルストーン");
+    if (v.show.dependencies && f.tasks.some(t => t.after.length)) chip(x0 => `<path d="M${x0},${ly}h18" stroke="${K.dep}" stroke-width="1.6" marker-end="url(#dep-arrow)"/>`, "依存");
+    if (L.todayN != null) chip(x0 => `<path d="M${x0 + 11},${ly - 11}v22" stroke="${K.today}" stroke-width="2" stroke-dasharray="4 3"/>`, "今日");
+  }
+  return head + S.join("") + "</svg>";
+}
+
+/* ---------- state ---------- */
+let store = "pending";
+const records = new Map();
+let currentId = null, sch = null, yamlSrc = "", selected = null, issues = [], L = null;
+let selR = null, selG = null; // 選んでいる行・グループ（タスクの selected とどれか 1 つ）
+let dirty = false, saving = false, again = false, saveTimer = 0;
+let zoom = 1, fitMode = true, tab = "edit";
+let drag = null, inlineEd = null, armed = null;
+
+/* 元に戻す（Ctrl+Z）/ やり直す（Ctrl+Y・Ctrl+Shift+Z）。変更前の YAML を積んでおく。
+   文字入力は 1.5 秒以内の続きをまとめて 1 回分にする */
+let undoSt = [], redoSt = [], undoAt = 0, undoKind = "";
+function pushUndo(kind){
+  const now = Date.now();
+  if (kind !== "op" && kind === undoKind && now - undoAt < 1500){ undoAt = now; return; }
+  undoSt.push({ yaml: yamlSrc, sel: selIdx() }); if (undoSt.length > 100) undoSt.shift();
+  redoSt = []; undoAt = now; undoKind = kind;
+}
+function resetUndo(){ undoSt = []; redoSt = []; undoKind = ""; }
+
+function setStatus(kind, text){
+  const el = $("#saveState"), mem = store === "memory";
+  // memory：ファイルに保存（エクスポート）していない変更があるうちは「未保存」と出す
+  if (kind === "saved" && !text && mem && unexported.has(currentId)) kind = "dirty";
+  const map = { loading: "読み込み中", dirty: mem ? "未保存（このタブのみ）" : "未保存の変更", saving: "保存中…", saved: mem ? "ファイルに保存済み" : "保存済み", error: "保存できませんでした" };
+  el.className = "pill " + kind; el.textContent = text || map[kind] || "";
+  el.title = mem ? "このブラウザにはスケジュールを保存しません。「エクスポート」→ YAML ファイルとして保存してください（Ctrl+S でも保存できます）" : "";
+}
+let toastT = 0;
+function toast(msg){ const t = $("#toast"); t.textContent = msg; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => t.hidden = true, 2600); }
+function fmtTime(ms){ if (!ms) return ""; const d = new Date(ms); return `${d.getFullYear()}/${p2(d.getMonth() + 1)}/${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}`; }
+const newDocId = () => "s" + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+
+/* ---------- persistence ---------- */
+// 保存先（store）：folder＝作業フォルダの .yaml ファイル / memory＝このタブのメモリだけ
+// ブラウザ内（localStorage・IndexedDB）にはスケジュールの中身を置かない。置くのはパネルの幅と、作業フォルダの参照だけ
+const HIST_DIR = ".ganttbook-history"; // 版の履歴：1 スケジュール 1 ファイル（最大 20 版）
+// 読み込むファイルの大きさの上限。極端に大きいファイルで画面が固まらないよう、超えるものは読まない
+const MAX_FILE = 2 * 1024 * 1024;
+const tooBig = file => file.size > MAX_FILE;
+const bigWarned = new Set();
+let dir = null, histDir = null, lastDir = null;
+const fileMeta = new Map(); // ファイル名 -> { mod: 最後に読み書きしたときの更新日時, hist: 書き出した履歴の印 }
+const unexported = new Set(); // memory：ファイルに保存していない変更があるスケジュール
+let conflictId = null; // ほかのアプリでファイルが変わったため、保存を止めているスケジュール
+let broken = false; // 開いたスケジュールの YAML が読み取れない（直すまで保存しない）
+const histMark = h => (h || []).length + ":" + ((h || [])[0]?.at || 0);
+
+function recordOf(name, text, at, history){
+  let f = null; try { f = parseYaml(text); } catch {}
+  return { name: f ? f.name : name.replace(/\.ya?ml$/i, ""), owner: f?.owner || "", yaml: text, updatedAt: at, tasks: f ? f.tasks.length : 0, history: history || [] };
+}
+async function readHist(name){
+  if (!histDir) return [];
+  try {
+    const file = await (await histDir.getFileHandle(name)).getFile(); if (tooBig(file)) return [];
+    const v = jsyaml.load(await file.text(), YOPT());
+    return Array.isArray(v) ? v.filter(e => e && typeof e.yaml === "string").slice(0, 20) : [];
+  } catch { return []; }
+}
+// 作業フォルダ直下の .yaml / .yml を読む。前回から変わっていないファイルは読み直さない
+async function scanDir(){
+  try { histDir = await dir.getDirectoryHandle(HIST_DIR); } catch { histDir = null; }
+  const seen = new Set();
+  for await (const [name, h] of dir.entries()){
+    if (h.kind !== "file" || !/\.ya?ml$/i.test(name)) continue;
+    seen.add(name);
+    const file = await h.getFile(), m = fileMeta.get(name);
+    if (m && m.mod === file.lastModified && records.has(name)) continue;
+    // 大きすぎるファイルは読まない（一覧には出さず、1 度だけ知らせる）
+    if (tooBig(file)){ if (!bigWarned.has(name)){ bigWarned.add(name); toast(`「${name}」は大きすぎるため読み込めません（2MB まで）`); } continue; }
+    if (name === currentId && saving) continue;
+    // 編集中のスケジュールがほかで変わった：上書きせず、どちらを残すか選んでもらう
+    if (name === currentId && dirty){ conflictId = name; continue; }
+    const history = await readHist(name);
+    records.set(name, recordOf(name, await file.text(), file.lastModified, history));
+    fileMeta.set(name, { mod: file.lastModified, hist: histMark(history) });
+  }
+  [...records.keys()].forEach(k => { if (!seen.has(k) && k !== pendingCreate){ records.delete(k); fileMeta.delete(k); } });
+}
+async function writeText(dh, name, text){
+  const h = await dh.getFileHandle(name, { create: true }), w = await h.createWritable();
+  await w.write(text); await w.close();
+  return h;
+}
+async function persistFile(id, rec, force){
+  const m = fileMeta.get(id);
+  let h = null; try { h = await dir.getFileHandle(id); } catch {}
+  if (h && m && !force && (await h.getFile()).lastModified !== m.mod) throw Object.assign(new Error("changed"), { code: "conflict" });
+  h = await writeText(dir, id, rec.yaml);
+  const hist = histMark(rec.history);
+  if (!m || m.hist !== hist){
+    if (rec.history.length){
+      histDir = histDir || await dir.getDirectoryHandle(HIST_DIR, { create: true });
+      await writeText(histDir, id, jsyaml.dump(rec.history, { lineWidth: -1, noRefs: true }));
+    } else if (histDir) await histDir.removeEntry(id).catch(() => {});
+  }
+  fileMeta.set(id, { mod: (await h.getFile()).lastModified, hist });
+}
+// スケジュール名からファイル名を決める。ほかと重なるときは「（2）」などを付ける
+async function freeName(title, self){
+  const base = safeName(title || "無題").trim() || "schedule";
+  for (let k = 1; ; k++){
+    const n = base + (k > 1 ? `（${k}）` : "") + ".yaml";
+    if (n === self) return n;
+    if (records.has(n)) continue;
+    try { await dir.getFileHandle(n); continue; } catch {}
+    return n;
+  }
+}
+// スケジュール名を変えたら、ファイル名（と履歴のファイル名）も合わせる
+async function renameFile(){
+  if (store !== "folder" || !dir || !currentId || broken) return;
+  const old = currentId;
+  const want = await freeName(sch.name, old);
+  if (want === old) return;
+  const wait = async () => { while (saving) await new Promise(r => setTimeout(r, 50)); };
+  await wait(); if (dirty) await saveNow(); await wait();
+  if (dirty || conflictId === old || currentId !== old) return;
+  const rec = records.get(old); if (!rec) return;
+  try {
+    await persistFile(want, rec);
+    if (histDir) await histDir.removeEntry(old).catch(() => {});
+    await dir.removeEntry(old).catch(() => {});
+  } catch { toast("ファイル名を変えられませんでした"); return; }
+  records.delete(old); fileMeta.delete(old); records.set(want, rec);
+  if (currentId === old) currentId = want;
+  renderList(); toast(`ファイル名を「${want}」に変えました`);
+}
+// 開いているスケジュールを消す。作業フォルダではファイルと版の履歴のファイルも消す（ごみ箱には入らない）
+async function deleteSchedule(){
+  const id = currentId; if (!id) return;
+  const name = records.get(id)?.name || sch?.name || id;
+  clearTimeout(saveTimer);
+  while (saving) await new Promise(r => setTimeout(r, 50));
+  if (currentId !== id) return;
+  clearTimeout(saveTimer); dirty = false; again = false;
+  if (store === "folder" && dir){
+    try { await dir.removeEntry(id); }
+    catch (e){ if (e?.name !== "NotFoundError"){ toast("ファイルを削除できませんでした"); return; } }
+    let hd = histDir; if (!hd) try { hd = await dir.getDirectoryHandle(HIST_DIR); } catch {}
+    if (hd) await hd.removeEntry(id).catch(() => {});
+  }
+  records.delete(id); fileMeta.delete(id); unexported.delete(id);
+  if (conflictId === id) conflictId = null;
+  if (pendingCreate === id) pendingCreate = null;
+  currentId = null; resetUndo();
+  const next = sortedIds()[0];
+  if (next) open(next); else showEmpty();
+  toast(`スケジュール「${name}」を削除しました`);
+}
+async function chooseFolder(){
+  let h;
+  try { h = await window.showDirectoryPicker({ id: "gantt-book-folder", mode: "readwrite" }); }
+  catch (e){ if (e?.name !== "AbortError") toast("フォルダを開けませんでした"); return false; }
+  await openDir(h); return true;
+}
+async function reopenFolder(){
+  try { if (lastDir && await lastDir.requestPermission({ mode: "readwrite" }) === "granted"){ await openDir(lastDir); return; } } catch {}
+  toast("前回のフォルダを開けませんでした。フォルダを選び直してください");
+}
+async function openDir(h){
+  if (dirty) await saveNow();
+  dir = lastDir = h; histDir = null; idbSet("folder", h);
+  store = "folder";
+  records.clear(); fileMeta.clear(); unexported.clear();
+  currentId = null; sch = null; dirty = false; conflictId = null;
+  setStatus("loading");
+  try { await scanDir(); } catch { toast("フォルダを読み込めませんでした"); }
+  updateStoreUi();
+  firstRecords = true; onRecords();
+}
+function startMemory(){
+  store = "memory"; dir = null;
+  updateStoreUi();
+  firstRecords = true; onRecords();
+}
+function updateStoreUi(){
+  const note = $("#storeNote");
+  $("#folderBtn").hidden = !(store === "folder" && dir);
+  if (dir) $("#folderName").textContent = dir.name;
+  note.classList.toggle("warn", store === "memory");
+  if (store === "folder") note.textContent = dir ? `スケジュールは作業フォルダ「${dir.name}」に .yaml ファイルとして保存します。` : "作業フォルダを開くと、スケジュールをそのフォルダに保存します。";
+  else if (store === "memory") note.textContent = "このブラウザにはスケジュールを保存しません。タブを閉じると消えるので、「エクスポート」→ YAML ファイルとして保存してください（Ctrl+S でも保存できます）。保存したファイルは「インポート」で開けます。";
+  renderNotice();
+}
+function renderNotice(){
+  const el = $("#notice");
+  if (conflictId && conflictId === currentId){
+    el.innerHTML = `<span>このスケジュールのファイル「${esc(currentId)}」が、ほかのアプリなどで変更されています。保存を止めています。</span><button class="btn sm primary" data-note="reload">ファイルの内容を読み込む</button><button class="btn sm danger" data-note="overwrite">この画面の内容で上書き</button>`;
+    el.hidden = false; return;
+  }
+  el.hidden = true; el.innerHTML = "";
+}
+$("#notice").addEventListener("click", async ev => {
+  const b = ev.target.closest("[data-note]"); if (!b) return;
+  if (b.dataset.note === "reload"){
+    conflictId = null; dirty = false; clearTimeout(saveTimer); fileMeta.delete(currentId);
+    try { await scanDir(); } catch {}
+    renderNotice();
+    if (records.has(currentId)) open(currentId, true); else { const p = sortedIds()[0]; p ? open(p) : showEmpty(); }
+    toast("ファイルの内容を読み込みました");
+  } else if (b.dataset.note === "overwrite"){ conflictId = null; renderNotice(); await saveNow(true); }
+});
+function gateHtml(){
+  const btns = lastDir
+    ? `<button class="btn primary" data-folder="reopen">前回のフォルダ「${esc(lastDir.name)}」を開く</button><button class="btn" data-folder="pick">別のフォルダを選ぶ</button>`
+    : `<button class="btn primary" data-folder="pick">作業フォルダを選ぶ</button>`;
+  return `<div class="empty"><h2>作業フォルダを開きましょう</h2><p>スケジュールは、選んだフォルダに 1 件ずつ YAML ファイル（.yaml）として保存します。ブラウザ内にはスケジュールの中身を保存しません。共有フォルダや Git で管理しているフォルダも選べます。</p><div class="row">${btns}</div><div class="row"><button class="btn ghost sm" data-folder="memory">フォルダを使わずに試す（タブを閉じると消えます）</button></div></div>`;
+}
+function folderAction(kind){
+  if (kind === "reopen") reopenFolder();
+  else if (kind === "pick") chooseFolder();
+  else if (kind === "memory"){ startMemory(); toast("フォルダを使わずに開きました。残したいスケジュールは「エクスポート」で保存してください"); }
+}
+async function initStore(){
+  if (typeof window.showDirectoryPicker !== "function"){ startMemory(); return; }
+  store = "folder";
+  lastDir = await idbGet("folder");
+  // Chrome で「毎回許可」を選んでいれば、ボタンを押さなくても前回のフォルダを開く
+  try { if (lastDir && await lastDir.queryPermission({ mode: "readwrite" }) === "granted"){ await openDir(lastDir); return; } } catch {}
+  updateStoreUi();
+  onRecords();
+}
+let pendingCreate = null, firstRecords = true;
+function onRecords(){
+  renderList();
+  if (firstRecords){
+    firstRecords = false;
+    const pick = sortedIds()[0];
+    if (pick) open(pick); else showEmpty();
+    return;
+  }
+  if (currentId && !records.has(currentId) && currentId !== pendingCreate){
+    const pick = sortedIds()[0]; if (pick) open(pick); else showEmpty(); return;
+  }
+  if (!currentId){ const pick = sortedIds()[0]; if (pick) open(pick); else showEmpty(); return; }
+  const r = records.get(currentId);
+  if (r && !dirty && !saving && r.yaml !== yamlSrc) open(currentId, true);
+  if (tab === "hist") renderHist();
+}
+function sortedIds(){ return [...records.entries()].sort((a, b) => (b[1].updatedAt || 0) - (a[1].updatedAt || 0)).map(e => e[0]); }
+function buildRecord(id){
+  const prev = records.get(id);
+  let history = (prev && Array.isArray(prev.history)) ? prev.history.slice() : [];
+  if (prev && prev.yaml && prev.yaml !== yamlSrc){
+    const last = history[0];
+    if (!last || (Date.now() - last.at) > 10 * 60 * 1000) history.unshift({ at: prev.updatedAt || Date.now(), name: prev.name, yaml: prev.yaml });
+  }
+  history = history.slice(0, 20);
+  return { name: sch.name, owner: sch.owner || "", yaml: yamlSrc, updatedAt: Date.now(), tasks: sch.tasks.length, history };
+}
+function markDirty(){
+  dirty = true; setStatus("dirty");
+  clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, 900);
+}
+// force：ほかのアプリでファイルが変わっていても上書きする（「この画面の内容で上書き」）
+async function saveNow(force){
+  if (!currentId || !sch) return;
+  if (broken){ clearTimeout(saveTimer); setStatus("error", "読み取れないため保存していません"); return; }
+  if (conflictId === currentId && force !== true){ clearTimeout(saveTimer); setStatus("error", "ほかで変更されています"); renderNotice(); return; }
+  if (saving){ again = true; return; }
+  clearTimeout(saveTimer);
+  saving = true; if (store !== "memory") setStatus("saving");
+  const id = currentId, rec = buildRecord(id);
+  records.set(id, rec); dirty = false;
+  try {
+    if (store === "folder") await persistFile(id, rec, force === true);
+    else unexported.add(id);
+    if (pendingCreate === id) pendingCreate = null;
+    setStatus(dirty ? "dirty" : "saved");
+  } catch (err){
+    dirty = true;
+    if (err && err.code === "conflict"){ conflictId = id; renderNotice(); setStatus("error", "ほかで変更されています"); }
+    else setStatus("error", "保存できませんでした");
+  }
+  saving = false;
+  renderList();
+  if (again){ again = false; saveNow(); }
+}
+
+/* ---------- open / create ---------- */
+function open(id, keepSel){
+  const r = records.get(id); if (!r) return;
+  if (dirty && currentId && currentId !== id) saveNow();
+  const isNew = currentId !== id;
+  if (conflictId && conflictId !== id) conflictId = null;
+  currentId = id; resetUndo();
+  yamlSrc = r.yaml || "";
+  let err = null;
+  try { sch = parseYaml(yamlSrc); } catch (e){ err = e; sch = normalize({ name: r.name || "読み込めないスケジュール" }); }
+  broken = !!err;
+  if (!keepSel || !sch.tasks.some(t => t.id === selected)) selected = null;
+  selR = selG = null; selDep = null;
+  dirty = false; setStatus("saved");
+  $("#flowName").disabled = false; $("#exportBtn").disabled = false;
+  $("#flowName").value = sch.name;
+  $("#yamlText").value = yamlSrc; setYamlMsg();
+  if (isNew) fitMode = true;
+  refresh(true);
+  renderList();
+  renderNotice();
+  closeSide();
+  // 読み取れない YAML：元の文面を消さないよう保存を止め、YAML タブで直してもらう
+  if (err){ setTab("yaml"); setYamlMsg(`読み取れません。${err.mark ? err.mark.line + 1 + "行目：" : ""}${err.reason || err.message}（直すまで保存されません）`); setStatus("error", "読み取れません"); }
+}
+// opts.fromFile：ファイルから開いた（memory では、まだ保存していない変更として扱わない）
+async function create(yamlText, opts = {}){
+  if (store === "folder" && !dir && !(await chooseFolder())) return false;
+  let f; try { f = parseYaml(yamlText); } catch (e){ toast("読み込めませんでした：" + (e.reason || e.message)); return false; }
+  let text = yamlText;
+  if ([...records.values()].some(r => r.name === f.name)){ f.name += "（コピー）"; text = toYaml(f); }
+  const id = store === "folder" ? await freeName(f.name) : newDocId();
+  pendingCreate = id;
+  records.set(id, { name: f.name, owner: f.owner, yaml: text, updatedAt: Date.now(), tasks: f.tasks.length, history: [] });
+  open(id);
+  await saveNow();
+  if (opts.fromFile && store === "memory"){ unexported.delete(id); setStatus("saved"); }
+  return true;
+}
+function showEmpty(){
+  currentId = null; sch = null; L = null; broken = false; selected = null; selR = selG = null;
+  $("#flowName").value = ""; $("#flowName").disabled = true; $("#exportBtn").disabled = true;
+  setStatus("saved", "スケジュールなし");
+  renderNotice(); updateTools();
+  const clear = msg => {
+    $("#tab-edit").innerHTML = `<p class="help">${msg}、ここでグループ・中グループ・タスクを編集できます。</p>`;
+    $("#tab-setup").innerHTML = `<p class="help">${msg}、ここで表示の単位・範囲やカレンダーを設定できます。</p>`;
+    $("#tab-check").innerHTML = ""; $("#tab-hist").innerHTML = ""; $("#yamlText").value = "";
+    $("#issueCount").textContent = "0"; $("#issueCount").className = "count";
+  };
+  if (store === "folder" && !dir){ $("#canvas").innerHTML = gateHtml(); clear("作業フォルダを開くと"); }
+  else {
+    $("#canvas").innerHTML = `<div class="empty"><h2>最初のスケジュールをつくりましょう</h2><p>グループとタスクを並べるだけで、16:9 のスライドにそのまま貼れる矢羽根のスケジュール表が描かれます。定義は読みやすい YAML テキストで保存されるので、あとから直すのも簡単です。</p><div class="row"><button class="btn primary" data-new="system">システム導入のひな形から</button><button class="btn" data-new="launch">新製品ローンチのひな形から</button><button class="btn" data-new="blank">白紙から</button></div></div>`;
+    clear("スケジュールを作成すると");
+  }
+  updateHint(); renderList();
+}
+
+/* ---------- refresh views ---------- */
+function commit(opts = {}){
+  // opts.form：構造の変更（フォームを描き直し、元に戻すの 1 回分にする）/ opts.select：変更後に選ぶタスク
+  // 読み取れない YAML のスケジュールは、元の文面を上書きしないよう図やフォームからは変えない
+  if (broken){ open(currentId, true); toast("YAML タブで読み取れない箇所を直してから編集してください"); return; }
+  const text = toYaml(sch);
+  // 読み込んだときに直したこと（notes）は、書き出した YAML では直っているので、知らせるのをやめる
+  if (text !== yamlSrc){ pushUndo(opts.form ? "op" : "type"); sch.notes = []; }
+  yamlSrc = text;
+  if ("select" in opts){ selected = opts.select; if (selected) selR = selG = null; }
+  if (document.activeElement !== $("#yamlText")){ $("#yamlText").value = yamlSrc; setYamlMsg(); }
+  refresh(opts.form);
+  markDirty();
+}
+function refresh(withForm){
+  L = layout(sch);
+  issues = validate(sch, L);
+  drawCanvas(); updateTools();
+  const bad = issues.filter(i => i.level === "bad").length, warn = issues.filter(i => i.level === "warn").length;
+  const c = $("#issueCount"); c.textContent = bad + warn; c.className = "count" + (bad ? " bad" : warn ? " warn" : "");
+  if (withForm) renderForm(); else updateSummaries();
+  renderChecks();
+  if (tab === "hist") renderHist();
+}
+function drawCanvas(){
+  const c = $("#canvas"); if (!sch || !L) return;
+  if (fitMode) zoom = fitZoomValue();
+  const sl = c.scrollLeft, st = c.scrollTop;
+  // 描き直してもフォーカスを保つ（タスク・項目名・グループ名）
+  const fe = document.activeElement?.closest?.("#canvas [data-task], #canvas [data-rowlab], #canvas [data-grplab]");
+  const fk = fe && ["task", "rowlab", "grplab"].find(k => fe.dataset[k] != null), fv = fk && fe.dataset[fk];
+  const ri = L.rows.findIndex(r => r.src === curRow()), gi = L.groups.findIndex(g => g.src === curGrp());
+  c.innerHTML = `<div class="sheet-wrap${sch.view.background === "transparent" ? " transparent" : ""}">${renderSvg(L, { sel: selected, selDep: hasDep(selDep) ? selDep : null, selRow: ri >= 0 ? ri : null, addRow: ri >= 0 ? ri : null, selGrp: gi >= 0 ? gi : null, zoom, dropRow: drag?.moved ? drag.rowT : null, dropLine: labDrag?.moved ? labDrag.tgt : null })}</div>`;
+  c.scrollLeft = sl; c.scrollTop = st;
+  $("#zoomVal").textContent = Math.round(zoom * 100) + "%";
+  if (fk){ const g = c.querySelector(`[data-${fk}="${CSS.escape(fv)}"]`); g && g.focus({ preventScroll: true }); }
+  if (inlineEd && !inlineEd.place()) inlineEd.finish(true);
+  updateHint();
+}
+function updateHint(){
+  const h = $("#canvasHint"); h.hidden = !sch;
+  h.innerHTML = curRow()
+    ? `項目名をダブルクリック（<kbd>Enter</kbd>）で中グループの名前を変更・上下にドラッグ（<kbd>Shift</kbd>+↑↓）で並べ替え・<b>＋</b> で下に中グループを追加・空いているところをダブルクリックでタスクを追加・<kbd>Delete</kbd> で行を削除（タスクは残ります）`
+    : curGrp()
+    ? `グループ名をダブルクリック（<kbd>Enter</kbd>）で名前を変更・上下にドラッグ（<kbd>Shift</kbd>+↑↓）で並べ替え・<b>＋</b> で下にグループを追加・色は右の欄で変えられます・<kbd>Delete</kbd> でグループを削除`
+    : hasDep(selDep)
+    ? `依存の矢印の端（○）をドラッグで別のタスクへつなぎ直す・<b>✕</b> か <kbd>Delete</kbd> で削除・<kbd>Esc</kbd> で選択を解除・<kbd>Ctrl</kbd>+<kbd>Z</kbd> で元に戻す`
+    : selected
+    ?`ドラッグで移動（上下で中グループを変更）・両端をドラッグで期間を変更（<kbd>Shift</kbd>+矢印キーでも動かせます）・<b>＋</b> で続くタスクを追加（別のタスクへドラッグで依存をつなぐ）・<kbd>Enter</kbd> で名前を編集・<kbd>Delete</kbd> で削除・<kbd>Ctrl</kbd>+<kbd>Z</kbd> で元に戻す`
+    : `矢羽根・項目名・グループ名をクリックで選択・ダブルクリックで名前を編集・ドラッグで日付を変更（項目名は並べ替え）・空いているところをダブルクリックでその日にタスクを追加`;
+}
+function updateTools(){
+  const on = !!sch && !!L;
+  document.querySelectorAll("[data-scale]").forEach(b => { b.disabled = !on; b.setAttribute("aria-pressed", String(on && sch.view.scale === b.dataset.scale)); });
+  ["#rangePrev", "#rangeNext", "#rangeAuto", "#zoomIn", "#zoomOut", "#zoomFit", "#focusBtn"].forEach(s => $(s).disabled = !on);
+  $("#rangeVal").textContent = on ? `${fmtJ(L.ax.start)} 〜 ${fmtJ(L.ax.end - 1)}` : "";
+  $("#rangeAuto").setAttribute("aria-pressed", String(on && !sch.view.start && !sch.view.end));
+}
+function renderList(){
+  const ul = $("#flowList");
+  const ids = sortedIds();
+  if (!ids.length){ ul.innerHTML = `<li class="help" style="padding:8px 10px">${store === "pending" ? "読み込み中…" : store === "folder" && !dir ? "作業フォルダを開いていません。" : "まだスケジュールがありません。"}</li>`; return; }
+  ul.innerHTML = ids.map(id => { const r = records.get(id); return `<li><button data-open="${esc(id)}" aria-current="${id === currentId}"${store === "folder" ? ` title="${esc(id)}"` : ""}><span class="fn">${esc(r.name || "無題")}</span><span class="fm">${esc(r.owner ? r.owner + " · " : "")}${r.tasks ?? 0} 件 · ${fmtTime(r.updatedAt)}</span></button></li>`; }).join("");
+}
+
+/* ---------- form editor ---------- */
+const curTask = () => sch?.tasks.find(t => t.id === selected) || null;
+const taskById = id => sch?.tasks.find(t => t.id === id) || null;
+// 選んでいる行・グループ（今のスケジュールにあるときだけ）
+const curRow = () => selR && sch?.groups.some(g => g.rows.includes(selR)) ? selR : null;
+const curGrp = () => selG && sch?.groups.includes(selG) ? selG : null;
+// ID が重複しているタスクは、どれを指しているか決まらないので、図からは動かしたり消したりしない
+function dupBlocked(t){
+  if (sch.tasks.filter(x => x.id === t.id).length < 2) return false;
+  toast(`タスクID「${t.id}」が重複しているため、図からは動かせません。YAML かタスクの欄で ID を直してください`); return true;
+}
+// タスクのいるグループ・行と、その位置
+function locOf(t){
+  for (const [gi, g] of sch.groups.entries()) for (const [ri, r] of g.rows.entries()){ const k = r.tasks.indexOf(t); if (k >= 0) return { g, r, gi, ri, k }; }
+  return null;
+}
+const groupOfRow = r => sch.groups.find(g => g.rows.includes(r)) || null;
+const grpName = (g, gi = sch.groups.indexOf(g)) => g.name || `グループ ${gi + 1}`;
+const rowName = r => r.name;
+function groupColor(g){ const i = sch.groups.indexOf(g); return i < 0 ? PALETTE.gray : hexOf(g.color) || autoColor(i); }
+function taskColor(t){ return hexOf(t.color) || (L?.items.get(t.id)?.color) || groupColor(locOf(t)?.g); }
+const typeIcon = (t, c) => t.type === "milestone"
+  ? `<svg class="ticon" viewBox="0 0 22 14" aria-hidden="true"><path d="M11 0.5 17.5 7 11 13.5 4.5 7Z" fill="${c}"/></svg>`
+  : `<svg class="ticon" viewBox="0 0 22 14" aria-hidden="true">${t.style === "bar" ? `<rect x="1" y="2" width="20" height="10" rx="2.5" fill="${c}"/>` : `<path d="${t.style === "pentagon" ? "M1 2h15l5 5-5 5H1z" : "M1 2h15l5 5-5 5H1l4-5z"}" fill="${c}"/>`}</svg>`;
+const rowIcon = `<svg class="ricon" viewBox="0 0 22 14" aria-hidden="true"><path d="M3 3h16M3 7h16M3 11h16" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>`;
+function period(t){
+  const r = L?.res.map.get(t.id); if (!r) return "";
+  return t.type === "milestone" ? fmtJ(r.s) : `${fmtMD(r.s)}〜${fmtMD(r.e)}`;
+}
+function flagOf(id){
+  const l = issues.find(i => i.task === id && i.level !== "info"), t = taskById(id);
+  return (l ? `<span class="flag ${l.level}" title="${esc(l.msg)}"></span>` : "") + (t?.issue ? ` <span class="imark" title="${esc("課題：" + t.issue)}">!</span>` : "");
+}
+const colorOptions = (cur, inherit) => {
+  let s = inherit ? `<option value="">${esc(inherit)}</option>` : "";
+  s += Object.keys(PALETTE).map(k => `<option value="${k}"${cur === k ? " selected" : ""}>${PAL_JA[k]}（${k}）</option>`).join("");
+  if (cur && !PALETTE[cur]) s += `<option value="${esc(cur)}" selected>${esc(cur)}</option>`;
+  return s;
+};
+function resolvedLine(t){
+  const r = L?.res.map.get(t.id), err = L?.res.errs.get(t.id);
+  if (err) return `<p class="resolved err">${esc(err)}</p>`;
+  if (!r) return "";
+  if (t.type === "milestone") return `<p class="resolved">→ ${fmtJ(r.s)}（${WD[dow(r.s)]}）</p>`;
+  return `<p class="resolved">→ ${fmtJ(r.s)}（${WD[dow(r.s)]}）〜 ${fmtJ(r.e)}（${WD[dow(r.e)]}）・${r.e - r.s + 1} 日間</p>`;
+}
+/* ---------- 構成タブ（グループ → 行 → タスクの木） ---------- */
+// openG・openR：下の一覧を開いているグループ・行（いくつでも開ける）。
+// 見出しで開け閉めするだけなら、選びも編集欄も変えない。選んだものが替わったときは、その上のグループと行を開く
+let openG = new WeakSet(), openR = new WeakSet();
+const openSnap = () => sch ? sch.groups.flatMap((g, gi) => [openG.has(g) ? [gi] : null, ...g.rows.map((r, ri) => openR.has(r) ? [gi, ri] : null)]).filter(Boolean) : [];
+// YAML を読み直すとグループ・行が別のものになるので、位置で開き直す
+function openRestore(snap){
+  openG = new WeakSet(); openR = new WeakSet();
+  snap.forEach(([gi, ri]) => { const g = sch.groups[gi]; if (!g) return; if (ri == null) openG.add(g); else if (g.rows[ri]) openR.add(g.rows[ri]); });
+}
+function openTo(g, r){ if (g) openG.add(g); if (r) openR.add(r); }
+// 描き直すとボタンが作り直されるので、押していたボタン（キーボードで操作中のもの）にフォーカスを戻す
+function toggleKeepFocus(){
+  const a = document.activeElement, d = a?.closest?.("#tab-edit") && a.dataset;
+  const q = d?.act ? `[data-act="${d.act}"]` + ["gi", "ri"].map(k => d[k] != null ? `[data-${k}="${d[k]}"]` : "").join("") : null;
+  renderForm();
+  if (q) $("#tab-edit").querySelector(q)?.focus();
+}
+function setAllOpen(on){
+  openG = new WeakSet(); openR = new WeakSet();
+  if (on) sch.groups.forEach(g => { openG.add(g); g.rows.forEach(r => openR.add(r)); });
+  renderForm();
+}
+function groupBody(g){
+  const gi = sch.groups.indexOf(g);
+  return `<div class="step-body">
+    <div class="grid2">
+      <div class="field"><label for="gf-name">グループの名前</label><input class="inp" id="gf-name" data-gf="name" value="${esc(g.name)}"></div>
+      <div class="field"><label for="gf-color">色</label><select class="inp color-sel" id="gf-color" data-gf="color" style="border-left:6px solid ${groupColor(g)}">${colorOptions(g.color, "自動")}</select></div>
+    </div>
+    <div class="step-actions">
+      <button class="btn sm" data-act="group-row-add">＋ 中グループ</button>
+      <button class="btn sm" data-act="group-add-below">＋ 下にグループ</button>
+      <button class="btn sm" data-act="group-up"${gi ? "" : " disabled"}>↑ 上へ</button>
+      <button class="btn sm" data-act="group-down"${gi < sch.groups.length - 1 ? "" : " disabled"}>↓ 下へ</button>
+      <button class="btn sm danger push" data-act="group-del">グループを削除</button>
+    </div>
+  </div>`;
+}
+function rowBody(r){
+  const g = groupOfRow(r), gi = sch.groups.indexOf(g), ri = g.rows.indexOf(r);
+  return `<div class="step-body">
+    <div class="grid2">
+      <div class="field"><label for="rf-name">中グループの名前</label><input class="inp" id="rf-name" data-rf="name" value="${esc(r.name)}"></div>
+      <div class="field"><label for="rf-owner">中グループの担当</label><input class="inp" id="rf-owner" data-rf="owner" value="${esc(r.owner)}" placeholder="なし"></div>
+    </div>
+    <p class="help" style="margin:-4px 0 0">担当が空のタスクは、中グループの担当になります。</p>
+    <div class="step-actions">
+      <button class="btn sm" data-act="task-add">＋ タスク</button>
+      <button class="btn sm" data-act="ms-add">＋ マイルストーン</button>
+      <button class="btn sm" data-act="row-add">＋ 下に中グループ</button>
+      <button class="btn sm" data-act="row-up"${ri || gi ? "" : " disabled"}>↑ 上へ</button>
+      <button class="btn sm" data-act="row-down"${ri < g.rows.length - 1 || gi < sch.groups.length - 1 ? "" : " disabled"}>↓ 下へ</button>
+      <button class="btn sm danger push" data-act="row-del">中グループを削除</button>
+    </div>
+  </div>`;
+}
+let moreOpen = false; // タスクの「詳細」を開いているか（タスクを替えても、描き直しても保つ）
+// 詳細の見出しには、入っているものを短く出す（たたんでいても分かるように）
+function moreSum(t){
+  const filled = [t.after.length ? `前のタスク ${t.after.length}` : "", t.type !== "milestone" && t.progress != null ? `進捗 ${t.progress}%` : "", t.note ? "補足あり" : ""].filter(Boolean);
+  return `<span class="more-sum">${esc(filled.join("・"))}</span>${t.issue ? `<span class="more-flag">課題あり</span>` : ""}`;
+}
+function taskBody(t){
+  const ms = t.type === "milestone", lc = locOf(t);
+  // 行：どのグループのどの行に置くか。各グループの最後に「新しい行」（今のグループならすぐ下）
+  const rowOpts = sch.groups.map((g, gi) => `<optgroup label="${esc(grpName(g, gi))}">`
+    + g.rows.map((r, ri) => `<option value="${gi}:${ri}"${r === lc.r ? " selected" : ""}>${esc(r.name)}</option>`).join("")
+    + `<option value="${gi}:new">＋ 新しい中グループ${gi === lc.gi ? "（すぐ下に作る）" : "（最後に作る）"}</option></optgroup>`).join("");
+  const afterChips = t.after.map((p, k) => { const pt = taskById(p); return `<span class="chip">${esc(pt ? pt.label || p : p + "（なし）")}<button data-act="after-del" data-k="${k}" aria-label="外す">✕</button></span>`; }).join("");
+  const afterOpts = sch.tasks.filter(x => x.id !== t.id && !t.after.includes(x.id)).map(x => `<option value="${esc(x.id)}">${esc(x.label || x.id)}（${esc(x.id)}）</option>`).join("");
+  return `<div class="step-body">
+    <div class="field"><label for="tf-label">名前</label><input class="inp" id="tf-label" data-tf="label" value="${esc(t.label)}" placeholder="例：要件定義"></div>
+    <div class="grid2">
+      <div class="field"><label for="tf-type">種類</label><select class="inp" id="tf-type" data-tf="type"><option value="task"${ms ? "" : " selected"}>タスク</option><option value="milestone"${ms ? " selected" : ""}>マイルストーン（◆）</option></select></div>
+      ${ms ? "" : `<div class="field"><label for="tf-style">形状</label><select class="inp" id="tf-style" data-tf="style">${Object.entries(SHAPES).map(([v, n]) => `<option value="${v}"${t.style === v ? " selected" : ""}>${n}</option>`).join("")}</select></div>`}
+    </div>
+    <div class="field"><label for="tf-row">中グループ（同じ中グループのタスクは図の 1 行に並べる）</label><select class="inp" id="tf-row" data-tf="row">${rowOpts}</select></div>
+    <div class="grid2">
+      <div class="field"><label for="tf-color">色</label><select class="inp" id="tf-color" data-tf="color">${colorOptions(t.color, "グループの色")}</select></div>
+      <div class="field"><label for="tf-owner">担当</label><input class="inp" id="tf-owner" data-tf="owner" value="${esc(t.owner)}" placeholder="${esc(lc.r.owner ? "中グループの担当：" + lc.r.owner : "")}"></div>
+    </div>
+    <p class="help owner-note" style="margin:-4px 0 0"${ownerNote(t) ? "" : " hidden"}>${esc(ownerNote(t))}</p>
+    ${ms
+      ? `<div class="field"><label for="tf-date">日付（date）</label><input class="inp mono" id="tf-date" data-tf="date" value="${esc(t.date)}" placeholder="2026-04-01（空なら after の終わった日）"></div>`
+      : `<div class="grid3">
+          <div class="field"><label for="tf-start">開始（start）</label><input class="inp mono" id="tf-start" data-tf="start" value="${esc(t.start)}" placeholder="${t.after.length ? "after の翌日" : "2026-04-01"}"></div>
+          <div class="field"><label for="tf-end">終了（end）</label><input class="inp mono" id="tf-end" data-tf="end" value="${esc(t.end)}" placeholder="2026-06-30"></div>
+          <div class="field"><label for="tf-dur">期間（duration）</label><input class="inp mono" id="tf-dur" data-tf="duration" value="${esc(t.duration)}" placeholder="3w / 2m"></div>
+        </div>`}
+    ${resolvedLine(t)}
+    <details class="more" data-more${moreOpen ? " open" : ""}><summary>詳細（前のタスク・${ms ? "" : "進捗・"}補足・課題）${moreSum(t)}</summary><div class="more-body">
+      <div class="field"><span class="lbl">前のタスク（after）</span><div class="chips">${afterChips}<select class="inp" data-tf="after-add" aria-label="前のタスクを追加" style="width:auto;max-width:100%"><option value="">＋ 追加</option>${afterOpts}</select></div></div>
+      ${ms ? "" : `<div class="field" style="max-width:160px"><label for="tf-progress">進捗（%）</label><input class="inp" id="tf-progress" type="number" min="0" max="100" step="5" data-tf="progress" value="${t.progress ?? ""}"></div>`}
+      <div class="field"><label for="tf-note">補足（図には出さず、マウスを乗せると表示）</label><textarea class="inp" id="tf-note" data-tf="note">${esc(t.note)}</textarea></div>
+      <div class="field"><label for="tf-issue">課題（問題点・遅れなど。画面では赤い「!」で表示）</label><textarea class="inp issue-inp" id="tf-issue" data-tf="issue">${esc(t.issue)}</textarea></div>
+    </div></details>
+    <div class="step-actions">
+      <button class="btn sm" data-act="add-after">＋ 続くタスク</button>
+      <button class="btn sm" data-act="dup">複製</button>
+      <button class="btn sm danger push" data-act="del">削除</button>
+    </div>
+  </div>`;
+}
+// 選んだものの場所（タスク・行はグループと行、グループはグループだけ）
+function selLoc(){ const t = curTask(), lc = t && locOf(t); if (lc) return { g: lc.g, r: lc.r }; const r = curRow(); if (r) return { g: groupOfRow(r), r }; return { g: curGrp(), r: null }; }
+// 見出し：見出し（名前を含む）を押すと下の一覧の開け閉め、右の ✎ で編集欄の開け閉め（✎ で選ぶと下の一覧も開く）
+const CHEV = `<svg class="cv" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M3 1.5 7 5 3 8.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+const PEN = `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 2.5 13.5 5 6 12.5 3 13l.5-3z"/><path d="m9.5 4 2.5 2.5"/></svg>`;
+const penBtn = (attrs, name, on) => `<button class="pen" ${attrs} aria-pressed="${on}" aria-label="「${esc(name)}」を編集" title="${on ? "編集欄を閉じる" : "編集"}">${PEN}</button>`;
+const nodeHead = (kind, open, attrs, inner, name, on) => `<div class="step-head"><button class="step-sum" data-act="tog-${kind}" ${attrs} aria-expanded="${open}" title="${open ? "一覧を閉じる" : "一覧を開く"}">${CHEV}${inner}</button>${penBtn(`data-act="sel-${kind}" ${attrs}`, name, on)}</div>`;
+// タスクは下の一覧がないので、見出しを押すと編集欄を開け閉めする。
+// ✎ はグループ・行とそろえるための飾り（押せる場所を見出しの 1 つにして、Tab で止まるのも 1 回にする）
+const taskCard = t => { const on = t.id === selected; return `<div class="step${on ? " open" : ""}" data-card="${esc(t.id)}"><div class="step-head"><button class="step-sum task-sum" data-act="select" data-id="${esc(t.id)}" aria-expanded="${on}" title="${on ? "編集欄を閉じる" : "編集"}">${typeIcon(t, taskColor(t))}<span class="lb">${esc(t.label || "（名前なし）")}</span><span class="ln">${esc(period(t))}</span><span>${flagOf(t.id)}</span><span class="pen" aria-hidden="true">${PEN}</span></button></div>${on ? taskBody(t) : ""}</div>`; };
+let paneKey = null; // いま選んでいるもの（替わったら、開いたところが見えるようにする）
+function renderForm(){
+  if (!sch) return;
+  renderSetup();
+  const el = $("#tab-edit"), st = el.scrollTop, sg = curGrp(), sr = curRow(), sl = selLoc();
+  // 選んだもの（とその場所）が替わったら、その上のグループと行を開く。見出しで閉じただけなら閉じたまま
+  const key = JSON.stringify([selIdx(), sl.g && sch.groups.indexOf(sl.g), sl.r && sl.g?.rows.indexOf(sl.r)]), moved = key !== paneKey;
+  if (moved) openTo(sl.g, sl.r);
+  const nRows = sch.groups.reduce((a, g) => a + g.rows.length, 0);
+  let s = `<div class="step-tools"><span class="help">${sch.groups.length} グループ・${nRows} 中グループ・${sch.tasks.length} 件。見出しを押すと一覧を開け閉めし、右の ✎ で編集欄が開きます（タスクは見出しを押しても開きます。図の項目名・グループ名・矢羽根をクリックしても開きます）。</span><button class="btn sm ghost" data-act="open-all" title="すべてのグループと中グループの一覧を開きます">すべて開く</button><button class="btn sm ghost" data-act="close-all" title="すべてのグループと中グループの一覧を閉じます">すべて閉じる</button><button class="btn sm" data-act="group-add">＋ グループ</button></div><div class="tree">`;
+  sch.groups.forEach((g, gi) => {
+    const open = openG.has(g), n = g.rows.reduce((a, r) => a + r.tasks.length, 0);
+    // 閉じた一覧の中に選んだものがあれば、見出しに印をつける
+    const hid = !open && sl.g === g && g !== sg;
+    s += `<div class="gnode"><div class="step gcard${g === sg ? " open" : ""}${hid ? " has-sel" : ""}" data-gcard="${gi}" style="border-left-color:${groupColor(g)}">${nodeHead("group", open, `data-gi="${gi}"`, `<span class="lb">${esc(grpName(g, gi))}</span><span class="ln">${g.rows.length} 中グループ・${n} 件</span>`, grpName(g, gi), g === sg)}${g === sg ? groupBody(g) : ""}</div>`;
+    if (open){
+      g.rows.forEach((r, ri) => {
+        const ro = openR.has(r), rhid = !ro && sl.r === r && r !== sr;
+        s += `<div class="rnode"><div class="step rcard${r === sr ? " open" : ""}${rhid ? " has-sel" : ""}" data-rcard="${gi}:${ri}">${nodeHead("row", ro, `data-gi="${gi}" data-ri="${ri}"`, `<span class="lb">${esc(r.name)}</span><span class="ln">${esc(r.owner ? r.owner + "・" : "")}${r.tasks.length} 件</span>`, r.name, r === sr)}${r === sr ? rowBody(r) : ""}</div>`;
+        if (ro) s += r.tasks.map(taskCard).join("") + (r.tasks.length ? "" : `<p class="help tree-empty">タスクがありません。図のこの中グループの空いているところをダブルクリックしても追加できます。</p>`);
+        s += `</div>`;
+      });
+      if (!g.rows.length) s += `<p class="help tree-empty">中グループがありません（図には出ません）。グループの ✎ から「＋ 中グループ」で作ります。</p>`;
+    }
+    s += `</div>`;
+  });
+  if (!sch.groups.length) s += `<p class="help">グループがありません。「＋ グループ」で作ります。</p>`;
+  el.innerHTML = s + `</div>`;
+  el.scrollTop = st;
+  if (moved){ paneKey = key; el.querySelector(".step.open")?.scrollIntoView({ block: "nearest" }); }
+}
+// 文字入力のあいだはフォームを描き直さず、見出しの名前・期間と計算結果だけ直す
+function updateSummaries(){
+  if (!sch) return;
+  document.querySelectorAll("#tab-edit [data-card]").forEach(c => {
+    const t = taskById(c.dataset.card); if (!t) return;
+    const ln = c.querySelector(".ln"); if (ln) ln.textContent = period(t);
+    const lb = c.querySelector(".lb"); if (lb) lb.textContent = t.label || "（名前なし）";
+    const rs = c.querySelector(".resolved"), html = resolvedLine(t);
+    if (rs) rs.outerHTML = html || `<p class="resolved"></p>`;
+    const sm = c.querySelector("[data-more] > summary");
+    if (sm){ sm.querySelectorAll(".more-sum, .more-flag").forEach(x => x.remove()); sm.insertAdjacentHTML("beforeend", moreSum(t)); }
+  });
+  sch.groups.forEach((g, gi) => {
+    const gl = document.querySelector(`#tab-edit [data-gcard="${gi}"] > .step-head .lb`); if (gl) gl.textContent = grpName(g, gi);
+    g.rows.forEach((r, ri) => {
+      const rc = document.querySelector(`#tab-edit [data-rcard="${gi}:${ri}"] > .step-head > .step-sum`); if (!rc) return;
+      rc.querySelector(".lb").textContent = r.name; rc.querySelector(".ln").textContent = (r.owner ? r.owner + "・" : "") + r.tasks.length + " 件";
+    });
+  });
+}
+function renderSetup(){
+  const el = $("#tab-setup"), v = sch.view, c = sch.calendar, st = el.scrollTop;
+  const todaySel = v.today === "auto" ? "auto" : "date";
+  let s = `<div class="sec"><div class="sec-head"><h3>基本</h3></div>
+    <div class="field"><label>担当部署・作成者（図の右上に表示）</label><input class="inp" data-meta="owner" value="${esc(sch.owner)}"></div>
+    <div class="field"><label>説明（図には出しません）</label><textarea class="inp" data-meta="description">${esc(sch.description)}</textarea></div></div>`;
+  s += `<div class="sec"><div class="sec-head"><h3>表示</h3></div>
+    <div class="grid3">
+      <div class="field"><label>単位</label><select class="inp" data-view="scale">${Object.entries(SCALES).map(([k, n]) => `<option value="${k}"${v.scale === k ? " selected" : ""}>${n}</option>`).join("")}</select></div>
+      <div class="field"><label>範囲の始まり</label><input class="inp mono" data-view="start" value="${esc(v.start)}" placeholder="自動"></div>
+      <div class="field"><label>範囲の終わり</label><input class="inp mono" data-view="end" value="${esc(v.end)}" placeholder="自動"></div>
+    </div>
+    <p class="help" style="margin:-4px 0 0">範囲は <code>2026-04</code> や <code>2026-04-01</code> で書きます。空にするとタスクに合わせて決め、単位の区切りまで広げます。</p>
+    <div class="grid2">
+      <div class="field"><label>本日の線の日付</label><div class="row"><select class="inp grow" data-view="todaySel"${v.show.today ? "" : " disabled"}><option value="auto"${todaySel === "auto" ? " selected" : ""}>今日の日付</option><option value="date"${todaySel === "date" ? " selected" : ""}>日付を指定</option></select>${todaySel === "date" ? `<input class="inp mono grow" data-view="today" value="${esc(v.today)}"${v.show.today ? "" : " disabled"} placeholder="2026-10-15">` : ""}</div></div>
+      <div class="field"><label>背景（書き出し）</label><select class="inp" data-view="background"><option value="white"${v.background === "white" ? " selected" : ""}>白</option><option value="transparent"${v.background === "transparent" ? " selected" : ""}>なし（透明）</option></select></div>
+    </div>
+    <div class="checks">
+      <label><input type="checkbox" data-view="title"${v.title ? " checked" : ""}>題名</label>
+      <label><input type="checkbox" data-view="labels"${v.labels ? " checked" : ""}>項目名の列</label>
+      ${Object.keys(SHOW_DEF).map(k => `<label><input type="checkbox" data-show="${k}"${v.show[k] ? " checked" : ""}>${SHOW_JA[k]}</label>`).join("")}
+    </div></div>`;
+  s += `<div class="sec"><div class="sec-head"><h3>カレンダー</h3></div>
+    <div class="grid3">
+      <div class="field"><label>年度の始まり</label><select class="inp" data-cal="fy">${Array.from({ length: 12 }, (_, i) => `<option value="${i + 1}"${c.fy === i + 1 ? " selected" : ""}>${i + 1}月</option>`).join("")}</select></div>
+      <div class="field"><label>週の始まり</label><select class="inp" data-cal="weekStart"><option value="mon"${c.weekStart === "mon" ? " selected" : ""}>月曜</option><option value="sun"${c.weekStart === "sun" ? " selected" : ""}>日曜</option></select></div>
+      <div class="field"><label>祝日</label><select class="inp" data-cal="holidays"><option value="jp"${c.holidays === "jp" ? " selected" : ""}>日本の祝日</option><option value="none"${c.holidays === "none" ? " selected" : ""}>使わない</option></select></div>
+    </div>
+    <div class="field"><label>追加の休日（1 行に 1 日。年末年始・会社の休日など）</label><textarea class="inp mono" data-cal="extra" placeholder="2026-12-29">${esc(c.extra.join("\n"))}</textarea></div>
+    <p class="help" style="margin:-4px 0 0">四半期と年は年度の始まりで区切ります。土日・祝日・追加の休日は「週」の表示で網掛けします。</p></div>`;
+  s += `<div class="sec"><div class="sec-head"><h3>スケジュールの削除</h3></div>
+    <p class="help" style="margin:0">${store === "folder" ? `作業フォルダのファイル「<code>${esc(currentId)}</code>」と、<code>${HIST_DIR}</code> にある版の履歴を消します。ごみ箱には入らず、元に戻せません。` : "このスケジュールと版の履歴を消します。元に戻せません。"}</p>
+    <div class="row"><button class="btn sm danger" data-act="sched-del">このスケジュールを削除</button></div></div>`;
+  el.innerHTML = s;
+  el.scrollTop = st;
+}
+function arm(btn, key, label){
+  if (armed === key){ armed = null; return true; }
+  armed = key; const orig = btn.textContent; btn.classList.add("armed"); btn.textContent = label;
+  setTimeout(() => { if (armed === key){ armed = null; btn.classList.remove("armed"); btn.textContent = orig; } }, 3500);
+  return false;
+}
+// キーで消すときの 2 回押し（1 回目は知らせるだけ）
+function armKey(key, msg){
+  if (armed === key){ armed = null; return true; }
+  armed = key; toast(msg); setTimeout(() => { if (armed === key) armed = null; }, 3500);
+  return false;
+}
+function newTaskId(){
+  const taken = new Set(sch.tasks.map(t => t.id));
+  const pre = (sch.tasks.find(t => /^[a-z]+\d+$/i.test(t.id))?.id.match(/^[a-z]+/i) || ["t"])[0];
+  return uid(pre, taken);
+}
+const blankTask = o => Object.assign({ id: "", type: "task", label: "", start: "", end: "", duration: "", date: "", after: [], progress: null, owner: "", color: "", style: "", note: "", issue: "" }, o);
+const DEF_DUR = { week: "1w", month: "1m", quarter: "2m", year: "3m" };
+// after から決まっている開始日（マイルストーンは日付）を書き込んで固定する。依存を外したりつなぎ直したりしても日付が変わらないように
+function pinDates(t){
+  const r = t && L?.res.map.get(t.id); if (!r) return;
+  if (t.type === "milestone"){ if (!t.date) t.date = fmt(r.s); }
+  else if (!t.start){ t.start = fmt(r.s); if (!t.end && !t.duration) t.end = fmt(r.e); }
+}
+/* ---------- グループ・行の操作 ---------- */
+const newRow = (name = "新しい中グループ") => ({ name, owner: "", tasks: [] });
+// 行の中では開始日の順に置く（YAML を読みやすくするため。図の並びには関わらない）
+function putTask(r, t){
+  const s = L?.res.map.get(t.id)?.s, j = s == null ? -1 : r.tasks.findIndex(x => (L.res.map.get(x.id)?.s ?? -Infinity) > s);
+  r.tasks.splice(j < 0 ? r.tasks.length : j, 0, t);
+}
+// タスクを行 dst へ移す。移す前の行は、タスクがなくなっても残る
+function moveTask(t, dst){
+  const lc = locOf(t); if (!lc || lc.r === dst) return false;
+  lc.r.tasks.splice(lc.k, 1); putTask(dst, t);
+  return true;
+}
+// タスクを、グループ g の at 番目に作る新しい行（タスクの名前）へ移す
+function moveToNewRow(t, g, at){
+  const lc = locOf(t); if (!lc) return;
+  const r = newRow(t.label.trim() || t.id);
+  g.rows.splice(at, 0, r); lc.r.tasks.splice(lc.k, 1); r.tasks.push(t);
+}
+// 行を 1 つ上・下へ。グループの端を越えると、隣のグループの最後・最初へ移る
+function shiftRow(r, d){
+  const g = groupOfRow(r), gi = sch.groups.indexOf(g), k = g.rows.indexOf(r);
+  if (d < 0 ? k > 0 : k < g.rows.length - 1){ g.rows.splice(k, 1); g.rows.splice(k + d, 0, r); return true; }
+  const g2 = sch.groups[gi + d]; if (!g2) return false;
+  g.rows.splice(k, 1); if (d < 0) g2.rows.push(r); else g2.rows.unshift(r);
+  return true;
+}
+// 行 r を、グループ g2 の at 番目（r を抜く前の数え方）へ
+function moveRowTo(r, g2, at){
+  const g = groupOfRow(r), k = g.rows.indexOf(r);
+  if (g === g2 && (at === k || at === k + 1)) return false;
+  g.rows.splice(k, 1); g2.rows.splice(g === g2 && at > k ? at - 1 : at, 0, r);
+  return true;
+}
+function addGroup(at){ const g = { name: "新しいグループ", color: "", rows: [newRow()] }; sch.groups.splice(at, 0, g); return g; }
+function shiftGroup(g, d){
+  const k = sch.groups.indexOf(g), j = k + d; if (j < 0 || j >= sch.groups.length) return false;
+  sch.groups.splice(k, 1); sch.groups.splice(j, 0, g); return true;
+}
+function moveGroupTo(g, at){
+  const k = sch.groups.indexOf(g); if (at === k || at === k + 1) return false;
+  sch.groups.splice(k, 1); sch.groups.splice(at > k ? at - 1 : at, 0, g); return true;
+}
+// 消したタスクを前のタスク（after）にしていたタスクは、今の日付のまま残す
+function unlink(ids){
+  const left = new Set(sch.tasks.map(t => t.id));
+  sch.tasks.forEach(t => { const gone = t.after.filter(p => ids.includes(p) && !left.has(p)); if (gone.length){ pinDates(t); t.after = t.after.filter(p => !gone.includes(p)); } });
+  if (ids.includes(selected) && !left.has(selected)) selected = null;
+}
+// 行・グループを消すと、そこのタスクも消える
+function deleteRow(r){
+  const g = groupOfRow(r); if (!g) return;
+  g.rows.splice(g.rows.indexOf(r), 1); unlink(r.tasks.map(t => t.id));
+}
+function deleteGroup(g){
+  sch.groups.splice(sch.groups.indexOf(g), 1); unlink(g.rows.flatMap(r => r.tasks.map(t => t.id)));
+}
+function deleteTask(id){
+  const t = taskById(id), lc = t && locOf(t); if (!lc) return;
+  lc.r.tasks.splice(lc.k, 1); unlink([id]);
+}
+// タスクの名前を変える。行のタスクがこれだけで、行の名前がタスクの名前と同じあいだは、行の名前も合わせる
+function setLabel(t, v){
+  const r = locOf(t)?.r, nm = v.trim();
+  if (r && r.tasks.length === 1 && nm && r.name === t.label.trim()) r.name = nm;
+  t.label = v;
+}
+// 実際の担当：タスクの担当。なければ行の担当
+const rowOwnOf = t => (sch && locOf(t)?.r.owner) || "";
+const effOwner = t => t.owner || rowOwnOf(t);
+// ツールチップの担当：行から受け継いだ担当は、そうと分かるように書く
+const ownerText = t => t.owner || (rowOwnOf(t) ? rowOwnOf(t) + "（中グループの担当）" : "");
+// タスク編集の担当欄の説明
+function ownerNote(t){
+  const own = rowOwnOf(t); if (!own) return "";
+  return !t.owner ? `中グループの担当「${own}」を使います` : t.owner !== own ? `中グループの担当「${own}」より優先します` : "";
+}
+// src に続くタスクを、同じ行の src のすぐ後ろに作る（after でつなぐ）
+function addAfter(src){
+  const lc = locOf(src); if (!lc) return;
+  const t = blankTask({ id: newTaskId(), after: [src.id], duration: DEF_DUR[sch.view.scale] });
+  lc.r.tasks.splice(lc.k + 1, 0, t);
+  commit({ form: true, select: t.id });
+  editInline(t.id);
+}
+// 図の行（row）の上で、day から始まるタスクを作る
+function addAt(row, day){
+  const t = blankTask({ id: newTaskId(), start: fmt(day), duration: DEF_DUR[sch.view.scale] });
+  row.src.tasks.push(t);
+  commit({ form: true, select: t.id });
+  editInline(t.id);
+}
+// 選んだ行に、新しいタスク・マイルストーンを足す（行の最後のタスクに続ける）
+function addTask(ms){
+  const r = curRow(); if (!r) return;
+  const last = r.tasks[r.tasks.length - 1] || null, lr = last ? L.res.map.get(last.id) : null;
+  const n = blankTask({ id: newTaskId(), type: ms ? "milestone" : "task" });
+  if (ms) n.date = fmt(lr ? lr.e : todayN());
+  else if (lr){ n.after = [last.id]; n.duration = DEF_DUR[sch.view.scale]; }
+  else { n.start = fmt(todayN()); n.duration = DEF_DUR[sch.view.scale]; }
+  r.tasks.push(n);
+  commit({ form: true, select: n.id }); focusField("#tf-label");
+}
+function delRowAct(r, btn){
+  const n = r.tasks.length;
+  if (n && !(btn ? arm(btn, "row-del", "もう一度押して削除") : armKey("row-del", `「${r.name}」にはタスクが ${n} 件あります。もう一度 Delete で中グループとタスクを削除します`))) return;
+  deleteRow(r); selR = null;
+  commit({ form: true }); toast(`中グループ「${r.name}」を削除しました` + (n ? `（タスク ${n} 件も削除）` : "") + "（Ctrl+Z で元に戻せます）");
+}
+function delGroupAct(g, btn){
+  const n = g.rows.reduce((a, r) => a + r.tasks.length, 0), nm = grpName(g);
+  if (n && !(btn ? arm(btn, "group-del", "もう一度押して削除") : armKey("group-del", `「${nm}」にはタスクが ${n} 件あります。もう一度 Delete でグループとタスクを削除します`))) return;
+  deleteGroup(g); selG = null;
+  commit({ form: true }); toast(`グループ「${nm}」を削除しました` + (n ? `（タスク ${n} 件も削除）` : "") + "（Ctrl+Z で元に戻せます）");
+}
+// 行を足して選び、名前を打てるようにする（図からなら図の上で、編集欄からなら編集欄で）
+function addRowAt(g, at, onCanvas){
+  const r = newRow(); g.rows.splice(at, 0, r);
+  selR = r; selG = null; selected = null; selDep = null;
+  commit({ form: true });
+  if (onCanvas) renameRowInline(r); else focusField("#rf-name");
+}
+function addGroupAt(at, onCanvas){
+  const g = addGroup(at);
+  selG = g; selR = null; selected = null; selDep = null;
+  commit({ form: true });
+  if (onCanvas) renameGroupInline(g); else focusField("#gf-name");
+}
+function focusField(sel){ if (tab !== "edit") setTab("edit"); const el = $(sel); if (el){ el.focus(); el.select?.(); } }
+// 行の名前を変える。空にはできない。だめなら false
+function setRowName(r, v){
+  const nm = v.trim();
+  if (!nm){ toast("中グループの名前は空にできません"); return false; }
+  r.name = nm; return true;
+}
+const onPanels = (type, fn) => ["#tab-edit", "#tab-setup"].forEach(sel => $(sel).addEventListener(type, fn));
+onPanels("click", ev => {
+  const b = ev.target.closest("[data-act]"); if (!b || !sch) return;
+  const act = b.dataset.act, t = curTask(), rr = curRow(), gg = curGrp();
+  switch (act){
+    // 選んでいるものの名前をもう一度押すと、編集欄だけ閉じる（下の一覧は開いたまま）
+    case "select": { const id = b.dataset.id; if (selected === id){ selected = null; renderForm(); drawCanvas(); } else select(id); return; }
+    case "sel-row": {
+      const r = sch.groups[+b.dataset.gi]?.rows[+b.dataset.ri]; if (!r) return;
+      if (curRow() === r){ selR = null; selected = null; renderForm(); drawCanvas(); }
+      else selectRow(r);
+      return;
+    }
+    case "sel-group": {
+      const g = sch.groups[+b.dataset.gi]; if (!g) return;
+      if (curGrp() === g){ selG = selR = null; selected = null; renderForm(); drawCanvas(); }
+      else selectGroup(g);
+      return;
+    }
+    // 見出し：下の一覧を開け閉めするだけ（選びも図もそのまま）
+    case "tog-group": case "tog-row": {
+      const g = sch.groups[+b.dataset.gi], isG = act === "tog-group", o = isG ? g : g?.rows[+b.dataset.ri], set = isG ? openG : openR; if (!o) return;
+      if (set.has(o)) set.delete(o); else set.add(o);
+      toggleKeepFocus(); return;
+    }
+    case "open-all": case "close-all": setAllOpen(act === "open-all"); return;
+    case "sched-del": if (arm(b, "sched-del", "もう一度押すと完全に削除")) deleteSchedule(); return;
+    case "task-add": case "ms-add": addTask(act === "ms-add"); return;
+    case "group-add": addGroupAt(sch.groups.length, false); return;
+    case "group-add-below": if (gg) addGroupAt(sch.groups.indexOf(gg) + 1, false); return;
+    case "group-row-add": if (gg) addRowAt(gg, gg.rows.length, false); return;
+    case "group-up": case "group-down": if (!gg || !shiftGroup(gg, act === "group-up" ? -1 : 1)) return; break;
+    case "group-del": if (gg) delGroupAct(gg, b); return;
+    case "row-add": if (rr){ const g = groupOfRow(rr); addRowAt(g, g.rows.indexOf(rr) + 1, false); } return;
+    case "row-up": case "row-down": if (!rr || !shiftRow(rr, act === "row-up" ? -1 : 1)) return; break;
+    case "row-del": if (rr) delRowAct(rr, b); return;
+    case "after-del": if (t){ pinDates(t); t.after.splice(+b.dataset.k, 1); } break;
+    case "add-after": if (t) addAfter(t); return;
+    case "dup": {
+      const n = blankTask(JSON.parse(JSON.stringify(t))); n.id = newTaskId(); n.label = t.label + "（コピー）";
+      const lc = locOf(t); lc.r.tasks.splice(lc.k + 1, 0, n);
+      commit({ form: true, select: n.id }); return;
+    }
+    case "del": {
+      if (!arm(b, "del" + t.id, "もう一度押して削除")) return;
+      deleteTask(t.id); commit({ form: true, select: null }); toast(`「${t.label || t.id}」を削除しました（Ctrl+Z で元に戻せます）`); return;
+    }
+    default: return;
+  }
+  commit({ form: true });
+});
+// toggle は泡立たないので、取り込みで受ける
+$("#tab-edit").addEventListener("toggle", ev => { if (ev.target.matches?.("[data-more]")) moreOpen = ev.target.open; }, true);
+// グループ・行の見出しで → を押すと一覧を開き、← で閉じる（Enter・Space でも開け閉め。編集は Tab で ✎ に移って Enter）
+$("#tab-edit").addEventListener("keydown", ev => {
+  if ((ev.key !== "ArrowLeft" && ev.key !== "ArrowRight") || ev.shiftKey || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+  const tw = ev.target.closest?.(".step-head")?.querySelector('[data-act^="tog-"]'); if (!tw) return;
+  ev.preventDefault();
+  if ((tw.getAttribute("aria-expanded") === "true") !== (ev.key === "ArrowRight")) tw.click();
+});
+onPanels("input", ev => {
+  const e = ev.target; if (!sch) return;
+  if (e.dataset.meta){ sch[e.dataset.meta] = e.value; commit(); return; }
+  if (["start", "end", "today"].includes(e.dataset.view)){ sch.view[e.dataset.view] = e.value.trim(); commit(); return; }
+  if (e.dataset.cal === "extra"){ sch.calendar.extra = e.value.split(/[\s,、]+/).map(s => s.trim()).filter(Boolean); commit(); return; }
+  if (e.dataset.gf === "name"){ const g = curGrp(); if (g){ g.name = e.value.trim(); commit(); } return; }
+  if (e.dataset.rf){
+    const r = curRow(); if (!r) return;
+    // 名前は打ち直しの途中で空になることがあるので、空のあいだは変えない（決めたときに確かめる）
+    if (e.dataset.rf === "name"){ if (e.value.trim()){ r.name = e.value.trim(); commit(); } return; }
+    r.owner = e.value.trim(); commit(); return;
+  }
+  const t = curTask(); if (!t) return;
+  const f = e.dataset.tf;
+  if (f === "label"){ setLabel(t, e.value); commit(); return; }
+  if (["start", "end", "duration", "date", "owner", "note", "issue"].includes(f)){
+    t[f] = f === "note" || f === "issue" ? e.value : e.value.trim(); commit();
+    const n = f === "owner" && document.querySelector("#tab-edit .owner-note"); if (n){ n.textContent = ownerNote(t); n.hidden = !n.textContent; }
+    return;
+  }
+  if (f === "progress"){ const v = e.value.trim(); t.progress = v === "" ? null : Number(v); if (!Number.isFinite(t.progress)) t.progress = null; commit(); }
+});
+onPanels("change", ev => {
+  const e = ev.target; if (!sch) return;
+  if (e.dataset.gf === "color"){ const g = curGrp(); if (g){ g.color = e.value; commit({ form: true }); } return; }
+  if (e.dataset.rf === "name"){ const r = curRow(); if (r && !setRowName(r, e.value)) e.value = r.name; return; }
+  if (e.dataset.show){ sch.view.show[e.dataset.show] = e.checked; commit({ form: true }); return; }
+  if (e.dataset.view === "title" || e.dataset.view === "labels"){ sch.view[e.dataset.view] = e.checked; commit({ form: true }); return; }
+  if (e.dataset.view === "scale" || e.dataset.view === "background"){ sch.view[e.dataset.view] = e.value; if (e.dataset.view === "scale") fitMode = true; commit({ form: true }); return; }
+  if (e.dataset.view === "todaySel"){ sch.view.today = e.value === "date" ? fmt(todayN()) : e.value; commit({ form: true }); return; }
+  if (e.dataset.cal === "fy"){ sch.calendar.fy = +e.value; commit({ form: true }); return; }
+  if (e.dataset.cal === "weekStart" || e.dataset.cal === "holidays"){ sch.calendar[e.dataset.cal] = e.value; commit({ form: true }); return; }
+  const t = curTask(); if (!t) return;
+  const f = e.dataset.tf;
+  if (f === "label"){ renderForm(); return; }
+  if (f === "type"){
+    if (e.value === "milestone"){ const r = L.res.map.get(t.id); t.type = "milestone"; t.date = t.start || (r ? fmt(r.s) : ""); t.start = t.end = t.duration = ""; t.style = ""; t.progress = null; }
+    else { t.type = "task"; t.start = t.date; t.date = ""; t.duration = DEF_DUR[sch.view.scale]; }
+    commit({ form: true }); return;
+  }
+  if (f === "row"){
+    const [gi, ri] = e.value.split(":"), g = sch.groups[+gi]; if (!g) return;
+    if (ri === "new"){ const lc = locOf(t); moveToNewRow(t, g, g === lc.g ? lc.ri + 1 : g.rows.length); }
+    else moveToRow(t, L.rows.find(x => x.src === g.rows[+ri]) || { src: g.rows[+ri], items: [] });
+    commit({ form: true }); return;
+  }
+  if (f === "color" || f === "style"){ t[f] = e.value; commit({ form: true }); return; }
+  if (f === "after-add" && e.value){ t.after.push(e.value); commit({ form: true }); return; }
+  if (["start", "end", "duration", "date"].includes(f)) renderForm();
+});
+function select(id){
+  selected = id; selDep = null; selR = selG = null;
+  if (tab !== "edit") setTab("edit"); else renderForm();
+  drawCanvas();
+}
+function selectRow(r){
+  selR = r; selG = null; selected = null; selDep = null; hideTip();
+  if (tab !== "edit") setTab("edit"); else renderForm();
+  drawCanvas();
+}
+function selectGroup(g){
+  selG = g; selR = null; selected = null; selDep = null; hideTip();
+  if (tab !== "edit") setTab("edit"); else renderForm();
+  drawCanvas();
+}
+function deselect(){ if (!sch || (selected === null && !selDep && !selR && !selG)) return; selected = null; selDep = null; selR = selG = null; renderForm(); drawCanvas(); }
+// 元に戻す・YAML の反映のあとも、同じ位置のものを選んでおく
+function selIdx(){
+  let row = null; if (selR) sch.groups.forEach((g, i) => { const k = g.rows.indexOf(selR); if (k >= 0) row = [i, k]; });
+  const gi = selG ? sch.groups.indexOf(selG) : -1;
+  return { task: selected, row, grp: gi >= 0 ? gi : null };
+}
+function selFrom(ix){
+  selected = ix && sch.tasks.some(t => t.id === ix.task) ? ix.task : null;
+  selR = ix?.row ? sch.groups[ix.row[0]]?.rows[ix.row[1]] || null : null;
+  selG = ix?.grp != null ? sch.groups[ix.grp] || null : null;
+}
+
+/* ---------- canvas interactions ---------- */
+const sheet = () => $("#canvas svg.sheet");
+function toSvg(cx, cy){ const m = sheet()?.getScreenCTM(); if (!m) return null; const p = new DOMPoint(cx, cy).matrixTransform(m.inverse()); return [p.x, p.y]; }
+const snapUnit = sc => ({ week: "day", month: "day", quarter: "week", year: "month" })[sc];
+const shiftDay = (n, k, u) => u === "month" ? addMonths(n, k) : n + k * (u === "week" ? 7 : 1);
+// ドラッグやキー操作で、タスクの日付を k 単位ずらす（d.snap：動かす前の値）
+function applyShift(t, d, k){
+  Object.assign(t, d.snap);
+  if (!k) return;
+  const u = snapUnit(sch.view.scale);
+  if (t.type === "milestone"){ t.date = fmt(shiftDay(d.s0, k, u)); return; }
+  if (d.part === "move"){
+    t.start = fmt(shiftDay(d.s0, k, u));
+    if (t.end || !t.duration) t.end = fmt(shiftDay(d.e0 + 1, k, u) - 1); // duration だけのタスクは長さを保つ
+  } else if (d.part === "l"){
+    t.start = fmt(Math.min(shiftDay(d.s0, k, u), d.e0));
+    if (!t.end){ t.end = fmt(d.e0); t.duration = ""; }
+  } else {
+    t.end = fmt(Math.max(shiftDay(d.e0 + 1, k, u) - 1, d.s0)); t.duration = "";
+  }
+}
+const snapOf = t => ({ start: t.start, end: t.end, duration: t.duration, date: t.date });
+/* 別の行へ移す（ドラッグ・Shift+上下・行の欄）。row は図の行。担当は変えない（担当が空なら行先の行の担当になる） */
+function moveToRow(t, row){
+  if (!row || row.items.includes(t) || !sch.tasks.includes(t)) return false;
+  const before = rowOwnOf(t);
+  if (!moveTask(t, row.src)) return false;
+  const after = rowOwnOf(t);
+  // 担当が空のタスクは、受け継ぐ担当が変わるときだけ添える
+  toast(`「${rowName(row.src)}」へ移しました` + (t.owner || before === after ? "" : after ? `（担当：${after}＝中グループの担当）` : "（中グループの担当はありません）"));
+  return true;
+}
+let suppressClick = false;
+/* 依存をドラッグでつなぐ：選んだタスクの「＋」から、後に続くタスクへドラッグする（動かさずに離せばクリック扱い）
+   link.mode："new"（「＋」から新しくつなぐ）/ "to"・"from"（選んだ矢印の後ろ・前の端をつなぎ直す） */
+let link = null, selDep = null; // selDep：選んでいる依存の矢印 { from, to }
+const hasDep = d => !!d && !!taskById(d.to)?.after.includes(d.from);
+function selectDep(from, to){ selDep = { from, to }; selected = null; selR = selG = null; hideTip(); renderForm(); drawCanvas(); }
+function deleteDep(){
+  if (!hasDep(selDep)) return;
+  const { from, to } = selDep, t = taskById(to), p = taskById(from);
+  pinDates(t);
+  t.after.splice(t.after.indexOf(from), 1); selDep = null;
+  commit({ form: true, select: null });
+  toast(`「${p?.label || from}」→「${t.label || to}」の依存を削除しました（Ctrl+Z で元に戻せます）`);
+}
+// つなぎ直しの間は元の矢印を外しておく（循環の判定から除くため）。やめたら元の位置に戻す
+function restoreDep(k){ if (k.removed){ taskById(k.dep.to)?.after.splice(k.idx, 0, k.dep.from); k.removed = false; } }
+// to を from の後に続けられないときの理由（つなげるなら ""）
+function linkProblem(from, to){
+  if (!to || to.id === from) return "self";
+  if (to.after.includes(from)) return "dup";
+  // from の前をたどって to に着くなら、つなぐと循環する
+  const seen = new Set(), stack = [...(taskById(from)?.after || [])];
+  while (stack.length){ const p = stack.pop(); if (p === to.id) return "cycle"; if (seen.has(p)) continue; seen.add(p); stack.push(...(taskById(p)?.after || [])); }
+  return "";
+}
+function linkMove(ev){
+  const p = toSvg(ev.clientX, ev.clientY), svg = sheet(); if (!p || !svg) return;
+  if (!link.moved){
+    if (Math.hypot(ev.clientX - link.cx, ev.clientY - link.cy) < 4) return;
+    link.moved = true; hideTip();
+    try { $("#canvas").setPointerCapture(link.pid); } catch {}
+    $("#canvas").classList.add("linking");
+    if (link.dep){ const t = taskById(link.dep.to); link.idx = t.after.indexOf(link.dep.from); t.after.splice(link.idx, 1); link.removed = true; svg.classList.add("relinking"); }
+  }
+  // 指しているタスク（"from" のときは新しい前のタスク、ほかは後のタスク）
+  const g = document.elementFromPoint(ev.clientX, ev.clientY)?.closest?.("#canvas [data-task]");
+  const c = g ? taskById(g.dataset.task) : null;
+  const bad = !c ? "" : link.mode === "from" ? linkProblem(c.id, taskById(link.dep.to)) : linkProblem(link.from, c);
+  link.cand = c && !bad ? c : null;
+  $("#canvas").classList.toggle("link-bad", !!c && bad !== "self");
+  svg.querySelectorAll(".link-target").forEach(n => n !== g && n.classList.remove("link-target"));
+  if (g && link.cand) g.classList.add("link-target");
+  // つなげるタスクの上なら、線の端をそのタスクに吸い付ける
+  const b = link.cand && L.items.get(link.cand.id);
+  let a0, a1;
+  if (link.mode === "from"){ a0 = b ? [itemEnd(b), b.cy] : p; a1 = link.fixed; }
+  else { a0 = [link.sx, link.sy]; a1 = b ? [depIn(b), b.cy] : p; }
+  let ln = svg.querySelector("#linkLine");
+  if (!ln){ ln = document.createElementNS("http://www.w3.org/2000/svg", "path"); ln.id = "linkLine"; ln.setAttribute("fill", "none"); ln.setAttribute("stroke", K.sel); ln.setAttribute("stroke-width", "2"); ln.setAttribute("stroke-dasharray", "6 4"); ln.setAttribute("marker-end", "url(#dep-arrow)"); ln.setAttribute("pointer-events", "none"); svg.appendChild(ln); }
+  ln.setAttribute("d", `M${r1(a0[0])},${r1(a0[1])}L${r1(a1[0])},${r1(a1[1])}`);
+}
+function endLink(cancel){
+  const k = link; link = null; if (!k || !k.moved) return; // 動かさずに離したら、クリックとして扱う
+  const c = $("#canvas"); c.classList.remove("linking", "link-bad");
+  suppressClick = true; setTimeout(() => suppressClick = false, 0);
+  const cand = !cancel && k.cand ? taskById(k.cand.id) : null;
+  if (!cand){
+    restoreDep(k);
+    // つなげなかった理由を知らせる（何もないところで離したときは黙って戻す）
+    if (!cancel && k.last){
+      const hit = document.elementFromPoint(k.last[0], k.last[1])?.closest?.("#canvas [data-task]"), h = hit && taskById(hit.dataset.task);
+      const bad = !h ? "" : k.mode === "from" ? linkProblem(h.id, taskById(k.dep.to)) : linkProblem(k.from, h);
+      if (bad === "dup") toast("すでにつながっています");
+      else if (bad === "cycle") toast("前後関係が循環するため、つなげません");
+    }
+    drawCanvas(); return;
+  }
+  const nm = id => { const t = taskById(id); return t?.label || id; };
+  if (k.mode === "new"){
+    cand.after.push(k.from);
+    commit({ form: true, select: cand.id });
+    toast(`「${nm(k.from)}」の後に「${nm(cand.id)}」をつなぎました` + (sch.view.show.dependencies ? "" : "（依存の矢印は非表示の設定です）"));
+    return;
+  }
+  // つなぎ直し：同じタスクなら元の並び順の位置に入れる
+  const d = k.mode === "from" ? { from: cand.id, to: k.dep.to } : { from: k.from, to: cand.id };
+  const t = taskById(d.to);
+  // 元の後のタスクも、新しくつないだ後のタスクも、今の日付のまま残す（L はドラッグ前の配置のまま）
+  const same = d.from === k.dep.from && d.to === k.dep.to;
+  if (!same){ pinDates(taskById(k.dep.to)); pinDates(t); }
+  if (k.mode === "from" || d.to === k.dep.to) t.after.splice(k.idx, 0, d.from); else t.after.push(d.from);
+  selDep = d;
+  commit({ form: true, select: null });
+  if (!same) toast(`「${nm(d.from)}」→「${nm(d.to)}」につなぎ直しました`);
+}
+$("#canvas").addEventListener("pointerdown", ev => {
+  if (ev.button !== 0 || !sch || inlineEd || broken) return;
+  const base = { cx: ev.clientX, cy: ev.clientY, pid: ev.pointerId, moved: false, cand: null, last: null };
+  if (ev.target.closest("[data-add]")) return;
+  // 項目名・グループ名：上下にドラッグで並べ替え（動かさずに離せばクリック）
+  const lab = ev.target.closest("[data-rowlab], [data-grplab]");
+  if (lab){ labDrag = { ...base, kind: lab.dataset.rowlab != null ? "row" : "group", from: +(lab.dataset.rowlab ?? lab.dataset.grplab), tgt: null }; return; }
+  const pl = ev.target.closest("[data-plus]");
+  if (pl){
+    const a = L.items.get(pl.dataset.plus); if (!a) return;
+    link = { ...base, mode: "new", from: pl.dataset.plus, sx: itemEnd(a), sy: a.cy };
+    return;
+  }
+  const de = ev.target.closest("[data-dep-end]");
+  if (de && hasDep(selDep)){
+    // 動かさない側の端（反対側のつまみ）の位置
+    const o = sheet().querySelector(`[data-dep-end="${de.dataset.depEnd === "to" ? "from" : "to"}"]`), op = [+o.getAttribute("cx"), +o.getAttribute("cy")];
+    link = { ...base, mode: de.dataset.depEnd, dep: { ...selDep }, from: selDep.from, sx: op[0], sy: op[1], fixed: op, idx: -1, removed: false };
+    return;
+  }
+  const g = ev.target.closest("[data-task]"); if (!g) return;
+  const t = taskById(g.dataset.task), r = t && L.res.map.get(t.id); if (!r || dupBlocked(t)) return;
+  const p = toSvg(ev.clientX, ev.clientY); if (!p) return;
+  drag = { t, part: t.type === "milestone" ? "move" : ev.target.closest("[data-rz]")?.dataset.rz || "move", px: p[0], cx: ev.clientX, cy: ev.clientY, s0: r.s, e0: r.e, snap: snapOf(t), moved: false, row0: L.rowOf.get(t.id), rowT: null, k: 0, pid: ev.pointerId, ax: L.ax };
+});
+$("#canvas").addEventListener("pointermove", ev => {
+  if (link){ link.last = [ev.clientX, ev.clientY]; linkMove(ev); return; }
+  if (labDrag){ labMove(ev); return; }
+  if (!drag) return;
+  if (!drag.moved){
+    if (Math.hypot(ev.clientX - drag.cx, ev.clientY - drag.cy) < 4) return;
+    drag.moved = true; hideTip();
+    try { $("#canvas").setPointerCapture(drag.pid); } catch {}
+    $("#canvas").classList.add("dragging"); $("#canvas").classList.toggle("resizing", drag.part !== "move");
+    selected = drag.t.id; selDep = null; selR = selG = null;
+  }
+  const p = toSvg(ev.clientX, ev.clientY); if (!p) return;
+  const u = snapUnit(sch.view.scale), dd = (p[0] - drag.px) / L.ppd;
+  const k = Math.round(dd / (u === "month" ? 30.44 : u === "week" ? 7 : 1));
+  let rowT = null;
+  if (drag.part === "move"){ const ri = Math.floor((p[1] - L.bodyTop) / L.rowH); if (ri >= 0 && ri < L.rows.length && ri !== drag.row0) rowT = ri; }
+  if (k === drag.k && rowT === drag.rowT) return;
+  drag.k = k; drag.rowT = rowT;
+  applyShift(drag.t, drag, k);
+  L = layout(sch, drag.ax); drawCanvas();
+});
+function endDrag(cancel){
+  const d = drag; drag = null; if (!d) return;
+  $("#canvas").classList.remove("dragging", "resizing");
+  if (!d.moved) return;
+  suppressClick = true; setTimeout(() => suppressClick = false, 0);
+  if (cancel || !sch.tasks.includes(d.t)){ Object.assign(d.t, d.snap); refresh(false); return; }
+  if (d.rowT != null) moveToRow(d.t, L.rows[d.rowT]);
+  commit({ form: true, select: d.t.id });
+}
+$("#canvas").addEventListener("pointerup", () => { endLink(false); endDrag(false); endLab(false); });
+$("#canvas").addEventListener("pointercancel", () => { endLink(true); endDrag(true); endLab(true); });
+/* 行・グループの並べ替え。行は、指している行の上半分ならその上、下半分ならその下へ（グループをまたいでもよい）。グループも同じ */
+let labDrag = null;
+function labMove(ev){
+  const d = labDrag;
+  if (!d.moved){
+    if (Math.hypot(ev.clientX - d.cx, ev.clientY - d.cy) < 4) return;
+    d.moved = true; hideTip();
+    try { $("#canvas").setPointerCapture(d.pid); } catch {}
+    $("#canvas").classList.add("lab-dragging");
+  }
+  const p = toSvg(ev.clientX, ev.clientY); if (!p) return;
+  let tgt;
+  if (d.kind === "row"){
+    const ri = clamp(Math.floor((p[1] - L.bodyTop) / L.rowH), 0, L.rows.length - 1), r = L.rows[ri], before = p[1] < r.y + L.rowH / 2;
+    tgt = { ri, before, y: before ? r.y : r.y + L.rowH, x0: PAD.l + L.groupColW };
+  } else {
+    let k = L.groups.findIndex(g => p[1] < g.rows[g.rows.length - 1].y + L.rowH); if (k < 0) k = L.groups.length - 1;
+    const g = L.groups[k], y0 = g.rows[0].y, y1 = y0 + g.rows.length * L.rowH, before = p[1] < (y0 + y1) / 2;
+    tgt = { k, before, y: before ? y0 : y1, x0: PAD.l };
+  }
+  if (d.tgt && d.tgt.ri === tgt.ri && d.tgt.k === tgt.k && d.tgt.before === tgt.before) return;
+  d.tgt = tgt; drawCanvas();
+}
+function endLab(cancel){
+  const d = labDrag; labDrag = null; if (!d || !d.moved) return;
+  $("#canvas").classList.remove("lab-dragging");
+  suppressClick = true; setTimeout(() => suppressClick = false, 0);
+  if (cancel || !d.tgt){ drawCanvas(); return; }
+  let ok = false;
+  if (d.kind === "row"){
+    const src = L.rows[d.from], tr = L.rows[d.tgt.ri];
+    ok = moveRowTo(src.src, tr.g.src, tr.ri + (d.tgt.before ? 0 : 1));
+    if (ok){ selR = src.src; selected = null; selG = null; }
+  } else {
+    const g = L.groups[d.from].src, tg = L.groups[d.tgt.k];
+    ok = moveGroupTo(g, tg.gi + (d.tgt.before ? 0 : 1));
+    if (ok){ selG = g; selR = null; selected = null; }
+  }
+  selDep = null;
+  if (ok) commit({ form: true }); else drawCanvas();
+}
+$("#canvas").addEventListener("click", ev => {
+  if (suppressClick){ suppressClick = false; return; }
+  const n = ev.target.closest("[data-new]"); if (n){ startNew(n.dataset.new); return; }
+  const fo = ev.target.closest("[data-folder]"); if (fo){ folderAction(fo.dataset.folder); return; }
+  if (!sch) return;
+  // ダブルクリック：1 回目のクリックで図を描き直すと、ブラウザは dblclick を出さないので、2 回目のクリックで受ける
+  if (ev.detail === 2){ onDouble(ev); return; }
+  const pl = ev.target.closest("[data-plus]"); if (pl){ const t = taskById(pl.dataset.plus); t && addAfter(t); return; }
+  const ad = ev.target.closest("[data-add]");
+  if (ad){
+    if (ad.dataset.add === "row"){ const r = curRow(); if (r){ const g = groupOfRow(r); addRowAt(g, g.rows.indexOf(r) + 1, true); } }
+    else { const g = curGrp(); if (g) addGroupAt(sch.groups.indexOf(g) + 1, true); }
+    return;
+  }
+  const rl = ev.target.closest("[data-rowlab]"); if (rl){ selectRow(L.rows[+rl.dataset.rowlab].src); return; }
+  const gl = ev.target.closest("[data-grplab]"); if (gl){ selectGroup(L.groups[+gl.dataset.grplab].src); return; }
+  if (ev.target.closest("[data-dep-del]")){ deleteDep(); return; }
+  if (ev.target.closest("[data-dep-end]")) return;
+  const dh = ev.target.closest("[data-dep-to]"); if (dh){ selectDep(dh.dataset.depFrom, dh.dataset.depTo); return; }
+  const g = ev.target.closest("[data-task]");
+  if (g){ if (g.dataset.task !== selected) select(g.dataset.task); else if (tab !== "edit") setTab("edit"); return; }
+  if (ev.target.closest(".sheet")) deselect();
+});
+function onDouble(ev){
+  if (!sch || broken || ev.target.closest("[data-plus], [data-add], [data-dep-del], [data-dep-end]")) return;
+  hideTip();
+  const g = ev.target.closest("[data-task]"); if (g){ ev.preventDefault(); editInline(g.dataset.task); return; }
+  const rl = ev.target.closest("[data-rowlab]"); if (rl){ ev.preventDefault(); renameRowInline(L.rows[+rl.dataset.rowlab].src); return; }
+  const gl = ev.target.closest("[data-grplab]"); if (gl){ ev.preventDefault(); renameGroupInline(L.groups[+gl.dataset.grplab].src); return; }
+  const rh = ev.target.closest("[data-row]");
+  if (rh){ const p = toSvg(ev.clientX, ev.clientY); if (!p) return; const day = L.ax.start + Math.floor((p[0] - L.chartX0) / L.ppd); addAt(L.rows[+rh.dataset.row], day); }
+}
+$("#canvas").addEventListener("keydown", ev => {
+  if (ev.key !== "Enter" && ev.key !== " ") return;
+  // 項目名・グループ名：Enter・Space で選び、選んでいれば Enter で名前を変える
+  const lab = ev.target.closest("[data-rowlab], [data-grplab]");
+  if (lab){
+    ev.preventDefault(); ev.stopPropagation();
+    if (lab.dataset.rowlab != null){
+      const row = L.rows[+lab.dataset.rowlab];
+      if (ev.key === "Enter" && curRow() === row.src) renameRowInline(row.src); else selectRow(row.src);
+    } else { const g = L.groups[+lab.dataset.grplab].src; if (ev.key === "Enter" && curGrp() === g) renameGroupInline(g); else selectGroup(g); }
+    return;
+  }
+  const g = ev.target.closest("[data-task]"); if (!g) return;
+  ev.preventDefault(); ev.stopPropagation();
+  if (ev.key === "Enter" && g.dataset.task === selected) editInline(selected); else select(g.dataset.task);
+});
+function inlineEdit(anchor, value, opts, done){
+  if (inlineEd) inlineEd.finish(true);
+  const el = document.createElement("input");
+  el.className = "inline-edit"; el.value = value; el.placeholder = opts.placeholder || ""; el.setAttribute("aria-label", opts.label || "");
+  const place = () => {
+    const r = anchor(); if (!r) return false;
+    const w = Math.max(r.width + 16, opts.minW || 180);
+    Object.assign(el.style, { left: r.left + r.width / 2 - w / 2 + "px", top: r.top + r.height / 2 - 16 + "px", width: w + "px" });
+    return true;
+  };
+  if (!place()) return;
+  let fin = false;
+  const finish = (ok, byKey) => {
+    if (fin) return; fin = true; inlineEd = null;
+    const v = el.value.trim(); el.remove();
+    if (ok && v !== value.trim()) done(v);
+    if (byKey && opts.focus){ const g = $("#canvas").querySelector(`[data-task="${CSS.escape(opts.focus)}"]`); g && g.focus({ preventScroll: true }); }
+    if (byKey && opts.refocus) opts.refocus();
+  };
+  el.addEventListener("keydown", e => {
+    if (e.isComposing || e.keyCode === 229) return; // 変換確定の Enter は無視
+    if (e.key === "Enter"){ e.preventDefault(); finish(true, true); }
+    else if (e.key === "Escape"){ e.preventDefault(); e.stopPropagation(); finish(false, true); }
+  });
+  el.addEventListener("blur", () => finish(true));
+  document.body.appendChild(el); el.focus(); el.select();
+  inlineEd = { el, finish, place };
+}
+$("#canvas").addEventListener("scroll", () => { if (inlineEd && !inlineEd.place()) inlineEd.finish(true); hideTip(); });
+function editInline(id){
+  const t = taskById(id); if (!t) return;
+  hideTip();
+  const anchor = () => { const g = $("#canvas").querySelector(`[data-task="${CSS.escape(id)}"] .shape`); return g ? g.getBoundingClientRect() : null; };
+  inlineEdit(anchor, t.label, { label: "タスクの名前", placeholder: "タスクの名前", focus: id }, v => { const x = taskById(id); if (!x) return; setLabel(x, v); commit({ form: true }); });
+}
+// 項目名・グループ名にフォーカスを戻す
+function focusLab(kind, src){
+  const k = kind === "row" ? L.rows.findIndex(x => x.src === src) : L.groups.findIndex(x => x.src === src);
+  const el = k >= 0 && $("#canvas").querySelector(`[data-${kind === "row" ? "rowlab" : "grplab"}="${k}"]`); el && el.focus({ preventScroll: true });
+}
+const labRect = (kind, src) => () => {
+  const k = kind === "row" ? L.rows.findIndex(x => x.src === src) : L.groups.findIndex(x => x.src === src);
+  const el = k >= 0 && $("#canvas").querySelector(`[data-${kind === "row" ? "rowlab" : "grplab"}="${k}"] .lab-hit`); return el ? el.getBoundingClientRect() : null;
+};
+// 図の上で行の名前を変える
+function renameRowInline(r){
+  if (!L.labelColW || !L.rows.some(x => x.src === r)){ selectRow(r); focusField("#rf-name"); return; }
+  hideTip();
+  inlineEdit(labRect("row", r), r.name, { label: "中グループの名前", placeholder: "中グループの名前", refocus: () => focusLab("row", r) }, v => { if (setRowName(r, v)) commit({ form: true }); });
+}
+function renameGroupInline(g){
+  if (!L.groupColW || !L.groups.some(x => x.src === g)){ selectGroup(g); focusField("#gf-name"); return; }
+  hideTip();
+  inlineEdit(labRect("group", g), g.name, { label: "グループの名前", placeholder: "グループの名前", refocus: () => focusLab("group", g) }, v => { g.name = v; commit({ form: true }); });
+}
+/* 補足・課題のツールチップ。マウスを乗せた（キーボードで選んだ）タスクのすぐ下に出す */
+let tipId = null;
+function showTip(id){
+  const tip = $("#stepTip"), t = id && sch ? taskById(id) : null, r = t && L.res.map.get(t.id);
+  const g = t && !inlineEd && !drag?.moved ? $("#canvas").querySelector(`[data-task="${CSS.escape(id)}"] .shape`) : null;
+  if (!g || !r){ hideTip(); return; }
+  if (tipId !== id){
+    tipId = id;
+    const per = t.type === "milestone" ? `${fmtJ(r.s)}（${WD[dow(r.s)]}）` : `${fmtJ(r.s)} 〜 ${fmtJ(r.e)}（${r.e - r.s + 1} 日間）`;
+    const ow = ownerText(t), meta = [ow && "担当：" + ow, t.progress != null && t.type !== "milestone" && `進捗 ${t.progress}%`].filter(Boolean).join("・");
+    const sec = (cls, label, text) => `<div class="tt-sec ${cls}"><div class="tt-h">${label}</div><div class="tt-b">${esc(text)}</div></div>`;
+    tip.innerHTML = `<div><div class="tt-t">${esc(t.label || t.id)}</div><div class="tt-m">${per}${meta ? "<br>" + esc(meta) : ""}</div></div>` + (t.note ? sec("tt-note", "補足", t.note) : "") + (t.issue ? sec("tt-issue", "課題", t.issue) : "");
+  }
+  const b = g.getBoundingClientRect(), cr = $("#canvas").getBoundingClientRect();
+  if (b.bottom < cr.top || b.top > cr.bottom || b.right < cr.left || b.left > cr.right){ tip.hidden = true; return; }
+  tip.hidden = false;
+  const m = 8, w = tip.offsetWidth, h = tip.offsetHeight;
+  const x = Math.max(m, Math.min(innerWidth - w - m, b.left + b.width / 2 - w / 2));
+  let y = b.bottom + 10; if (y + h > innerHeight - m) y = Math.max(m, b.top - h - 10);
+  tip.style.left = x + "px"; tip.style.top = y + "px";
+}
+function hideTip(){ $("#stepTip").hidden = true; tipId = null; }
+let hovId = null;
+$("#canvas").addEventListener("mouseover", ev => { const id = ev.target.closest?.("[data-task]")?.dataset.task || null; if (id !== hovId){ hovId = id; showTip(id); } });
+$("#canvas").addEventListener("mouseleave", () => { hovId = null; hideTip(); });
+$("#canvas").addEventListener("focusin", ev => { if (ev.target.matches?.(":focus-visible[data-task]")) showTip(ev.target.dataset.task); });
+$("#canvas").addEventListener("focusout", () => { if (!hovId) hideTip(); });
+
+/* ---------- zoom / range / scale ---------- */
+function fitZoomValue(){
+  const c = $("#canvas"); if (!c.clientWidth) return zoom;
+  const z = Math.min((c.clientWidth - 34) / W, (c.clientHeight - 42) / H);
+  return Math.max(0.2, Math.min(2, Math.floor(z * 100) / 100));
+}
+function setZoom(z){ zoom = Math.max(0.2, Math.min(2, Math.round(z * 100) / 100)); fitMode = false; drawCanvas(); }
+$("#zoomIn").onclick = () => setZoom(zoom + 0.1);
+$("#zoomOut").onclick = () => setZoom(zoom - 0.1);
+$("#zoomFit").onclick = () => { fitMode = true; drawCanvas(); };
+$("#canvas").addEventListener("wheel", e => { if (!sch || !(e.ctrlKey || e.metaKey)) return; e.preventDefault(); setZoom(zoom + (e.deltaY < 0 ? 0.1 : -0.1)); }, { passive: false });
+let resizeT = 0;
+window.addEventListener("resize", () => { if (inlineEd && !inlineEd.place()) inlineEd.finish(true); clearTimeout(resizeT); resizeT = setTimeout(() => { if (sch && fitMode) drawCanvas(); }, 80); });
+$("#scaleSeg").addEventListener("click", ev => {
+  const b = ev.target.closest("[data-scale]"); if (!b || !sch || sch.view.scale === b.dataset.scale) return;
+  sch.view.scale = b.dataset.scale; commit({ form: true });
+});
+// 表示範囲を、今の列数の 4 分の 1 ずつ前後へずらす
+function shiftRange(dir){
+  if (!sch || !L) return;
+  const ax = L.ax, n = Math.max(1, Math.round(ax.cols.length / 4)) * dir;
+  sch.view.start = fmt(nextUnit(ax.start, ax.sc, n)); sch.view.end = fmt(nextUnit(ax.end, ax.sc, n) - 1);
+  commit({ form: true });
+}
+$("#rangePrev").onclick = () => shiftRange(-1);
+$("#rangeNext").onclick = () => shiftRange(1);
+$("#rangeAuto").onclick = () => { if (!sch || (!sch.view.start && !sch.view.end)) return; sch.view.start = sch.view.end = ""; commit({ form: true }); toast("表示範囲をタスクに合わせました"); };
+$("#focusBtn").onclick = () => {
+  const on = $(".body").classList.toggle("focus");
+  $("#focusBtn").setAttribute("aria-pressed", String(on));
+  fitMode = true; requestAnimationFrame(drawCanvas);
+};
+
+/* ---------- undo / keyboard ---------- */
+function undo(redo){
+  const e = (redo ? redoSt : undoSt).pop();
+  if (!e){ toast(redo ? "やり直せる操作はありません" : "元に戻せる操作はありません"); return; }
+  (redo ? undoSt : redoSt).push({ yaml: yamlSrc, sel: selIdx() }); undoKind = "";
+  const os = openSnap(); yamlSrc = e.yaml; sch = parseYaml(e.yaml); openRestore(os);
+  selFrom(e.sel); selDep = null;
+  $("#yamlText").value = yamlSrc; setYamlMsg(); $("#flowName").value = sch.name;
+  refresh(true); markDirty(); toast(redo ? "やり直しました" : "元に戻しました");
+}
+document.addEventListener("keydown", e => {
+  if (drag && e.key === "Escape"){ e.preventDefault(); endDrag(true); return; }
+  if (labDrag && e.key === "Escape"){ e.preventDefault(); endLab(true); return; }
+  if (link && e.key === "Escape"){ e.preventDefault(); endLink(true); return; }
+  if (!sch || inlineEd || drag || link || labDrag || e.target.closest?.("input, textarea, select, [contenteditable]")) return;
+  const mod = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
+  if (mod && !e.altKey && (k === "z" || k === "y")){ e.preventDefault(); undo(k === "y" || e.shiftKey); return; }
+  if (hasDep(selDep) && !mod && !e.altKey && (e.key === "Delete" || e.key === "Backspace")){ e.preventDefault(); deleteDep(); return; }
+  // 行・グループを選んでいるとき：Shift+↑↓ で並べ替え・Delete で削除・Enter で名前を変える
+  const rr = curRow(), gg = curGrp();
+  if ((rr || gg) && !mod && !e.altKey){
+    if (e.shiftKey && (e.key === "ArrowUp" || e.key === "ArrowDown")){
+      e.preventDefault(); if (broken) return;
+      const d = e.key === "ArrowUp" ? -1 : 1;
+      if (rr ? shiftRow(rr, d) : shiftGroup(gg, d)){ commit({ form: true }); rr ? focusLab("row", rr) : focusLab("group", gg); }
+      else toast("これ以上は動かせません");
+      return;
+    }
+    if (e.key === "Delete" || e.key === "Backspace"){ e.preventDefault(); rr ? delRowAct(rr) : delGroupAct(gg); return; }
+    if (e.key === "Enter" && (e.target === document.body || e.target.closest("#canvas"))){ e.preventDefault(); rr ? renameRowInline(rr) : renameGroupInline(gg); return; }
+    return;
+  }
+  const t = curTask(); if (!t || mod || e.altKey) return;
+  if ((e.key === "Delete" || e.key === "Backspace" || (e.shiftKey && /^Arrow/.test(e.key))) && dupBlocked(t)){ e.preventDefault(); return; }
+  // Shift+←→：日付をずらす（ドラッグと同じ単位）/ Shift+↑↓：上下の行へ
+  if (e.shiftKey && /^Arrow/.test(e.key)){
+    const r = L.res.map.get(t.id); if (!r || broken) return;
+    e.preventDefault();
+    if (e.key === "ArrowLeft" || e.key === "ArrowRight"){ applyShift(t, { snap: snapOf(t), s0: r.s, e0: r.e, part: "move" }, e.key === "ArrowLeft" ? -1 : 1); commit({ form: true }); }
+    else { const ri = L.rowOf.get(t.id) + (e.key === "ArrowUp" ? -1 : 1); if (!L.rows[ri]){ toast("これ以上は動かせません"); return; } moveToRow(t, L.rows[ri]); commit({ form: true }); }
+    const g = $("#canvas").querySelector(`[data-task="${CSS.escape(t.id)}"]`); g && g.focus({ preventScroll: true });
+    return;
+  }
+  if (e.key === "Delete" || e.key === "Backspace"){
+    e.preventDefault(); deleteTask(t.id); commit({ form: true, select: null });
+    toast(`「${t.label || t.id}」を削除しました（Ctrl+Z で元に戻せます）`);
+  } else if (e.key === "Enter" && (e.target === document.body || e.target.closest("#canvas"))){ e.preventDefault(); editInline(t.id); }
+});
+
+/* ---------- YAML tab ---------- */
+let yamlT = 0;
+function setYamlMsg(err){
+  const m = $("#yamlMsg");
+  if (err){ m.className = "yaml-msg err"; m.textContent = err; }
+  else { m.className = "yaml-msg"; m.textContent = "正しく読み取れています。編集すると図と保存に反映されます。"; }
+}
+// YAML 欄の内容を図に反映する。読み取れなければ false
+function applyYaml(){
+  if (!currentId) return true;
+  const text = $("#yamlText").value;
+  try {
+    const f = parseYaml(text);
+    if (text !== yamlSrc) pushUndo("yaml");
+    const ix = sch && !broken ? selIdx() : null, os = sch && !broken ? openSnap() : [];
+    sch = f; yamlSrc = text; broken = false; setYamlMsg(); openRestore(os);
+    selFrom(ix);
+    $("#flowName").value = sch.name;
+    refresh(true); markDirty();
+    return true;
+  } catch (e){
+    const line = e.mark ? `${e.mark.line + 1}行目：` : "";
+    setYamlMsg(`読み取れません。${line}${e.reason || e.message}（直すまで保存されません）`);
+    return false;
+  }
+}
+$("#yamlText").addEventListener("input", () => { clearTimeout(yamlT); yamlT = setTimeout(applyYaml, 350); });
+/* YAML 欄で打った内容がまだ図に反映されていない（350ms 待ち・読み取れない）ときは、ほかの操作の前にすぐ反映する。
+   反映しないまま図やフォームで編集すると、古いタスクを動かしてタスクが消えたり重複したり、打っていた YAML が上書きされたりするため。
+   読み取れないときは、図・フォーム・ツールの編集を止める（YAML タブへの切り替えなどはできる） */
+function flushYaml(){
+  clearTimeout(yamlT);
+  if (!currentId || $("#yamlText").value === yamlSrc) return true;
+  return applyYaml();
+}
+const EDIT_AREAS = "#canvas, #tab-edit, #tab-setup, .stage-tools, #flowName";
+["pointerdown", "mousedown", "click", "dblclick", "keydown", "input", "change"].forEach(type => document.addEventListener(type, ev => {
+  if (ev.target === $("#yamlText") || flushYaml()) return;
+  const block = type === "keydown"
+    ? !ev.target.closest?.("input, textarea, select") && (/^(Delete|Backspace|Enter| |Arrow\w+)$/.test(ev.key) || ev.ctrlKey || ev.metaKey)
+    : !!ev.target.closest?.(EDIT_AREAS);
+  if (!block) return;
+  ev.preventDefault(); ev.stopPropagation();
+  if (type === "pointerdown" || type === "keydown") toast("YAML タブに読み取れない箇所があります。直してから編集してください");
+}, true));
+$("#yamlText").addEventListener("keydown", e => {
+  if (e.key === "Tab"){ e.preventDefault(); const t = e.target, a = t.selectionStart; t.setRangeText("  ", a, t.selectionEnd, "end"); t.dispatchEvent(new Event("input")); }
+});
+
+/* ---------- checks & history ---------- */
+function renderChecks(){
+  const el = $("#tab-check"); if (!sch) return;
+  if (!issues.length){ el.innerHTML = `<div class="ok-box">問題は見つかりませんでした。すべてのタスクの日付が決まり、スライドに収まっています。</div>`; return; }
+  const lv = { bad: "要修正", warn: "確認", info: "参考" };
+  el.innerHTML = `<p class="help" style="margin-top:0">クリックすると該当するタスクを開きます。</p><ul class="issues">` + issues.map(i => `<li><button class="issue ${i.level}" ${i.task ? `data-goto="${esc(i.task)}"` : ""}><span class="lv">${lv[i.level]}</span><span>${esc(i.msg)}</span></button></li>`).join("") + `</ul>`;
+}
+$("#tab-check").addEventListener("click", ev => { const b = ev.target.closest("[data-goto]"); if (b) select(b.dataset.goto); });
+function renderHist(){
+  const el = $("#tab-hist"); if (!currentId){ el.innerHTML = ""; return; }
+  const r = records.get(currentId) || {}, h = r.history || [];
+  let s = `<div class="sec"><div class="sec-head"><h3>版の履歴</h3><button class="btn sm" data-hist="snap">今の版を記録</button></div><p class="help" style="margin:0">10分ごとに以前の版が残ります（最大20版。超えると古い版から消えます）。戻した後も、戻す前の版は履歴に残ります。${store === "folder" ? `版は作業フォルダの <code>${HIST_DIR}</code> フォルダに、1 スケジュールにつき 1 ファイルで保存します。` : store === "memory" ? "履歴はこのタブを閉じると消えます。" : ""}</p>`;
+  s += h.length ? `<ul class="hist">` + h.map((e, k) => { let n = "—"; try { n = parseYaml(e.yaml).tasks.length + " 件"; } catch {} return `<li><div><div class="t">${fmtTime(e.at)}</div><div class="d">${esc(e.name || "")} · ${n}${e.memo ? " · " + esc(e.memo) : ""}</div></div><button class="btn sm" data-hist="restore" data-k="${k}">この版に戻す</button></li>`; }).join("") + `</ul>` : `<p class="help">まだ以前の版はありません。</p>`;
+  el.innerHTML = s + `</div>`;
+}
+$("#tab-hist").addEventListener("click", ev => {
+  const b = ev.target.closest("[data-hist]"); if (!b || !currentId) return;
+  const r = records.get(currentId); if (!r) return;
+  if (b.dataset.hist === "snap"){
+    const history = (r.history || []).slice(); history.unshift({ at: Date.now(), name: sch.name, yaml: yamlSrc, memo: "手動で記録" });
+    records.set(currentId, { ...r, history: history.slice(0, 20) });
+    clearTimeout(saveTimer); dirty = true; saveNow().then(renderHist); toast("今の版を履歴に記録しました"); return;
+  }
+  const e = (r.history || [])[+b.dataset.k]; if (!e) return;
+  try { parseYaml(e.yaml); } catch (err){ toast("この版は読み取れないため戻せません：" + (err.reason || err.message)); return; }
+  if (!arm(b, "hist" + b.dataset.k, "もう一度押して戻す")) return;
+  const history = (r.history || []).slice(); history.unshift({ at: Date.now(), name: r.name, yaml: r.yaml, memo: "戻す前の版" });
+  records.set(currentId, { ...r, history: history.slice(0, 20) });
+  pushUndo("op"); yamlSrc = e.yaml; sch = parseYaml(e.yaml); selected = null; selR = selG = null; broken = false;
+  $("#yamlText").value = yamlSrc; $("#flowName").value = sch.name; setYamlMsg();
+  refresh(true); dirty = true; saveNow().then(renderHist); toast(fmtTime(e.at) + " の版に戻しました");
+});
+
+/* ---------- tabs ---------- */
+function setTab(t){
+  tab = t;
+  document.querySelectorAll("[data-tab]").forEach(b => b.setAttribute("aria-selected", String(b.dataset.tab === t)));
+  ["edit", "setup", "yaml", "check", "hist"].forEach(k => $("#tab-" + k).hidden = k !== t);
+  if (t === "hist") renderHist();
+  if ((t === "edit" || t === "setup") && sch) renderForm();
+  if (t === "yaml" && sch && document.activeElement !== $("#yamlText") && $("#yamlText").value !== yamlSrc){ $("#yamlText").value = yamlSrc; setYamlMsg(); }
+}
+document.querySelector(".tabs").addEventListener("click", ev => { const b = ev.target.closest("[data-tab]"); if (b) setTab(b.dataset.tab); });
+
+/* ---------- header, list, new, import ---------- */
+$("#flowName").addEventListener("input", e => { if (!sch) return; sch.name = e.target.value; commit(); });
+$("#flowName").addEventListener("change", () => { if (sch) renameFile(); });
+$("#flowList").addEventListener("click", ev => { const b = ev.target.closest("[data-open]"); if (b && b.dataset.open !== currentId) open(b.dataset.open); });
+async function startNew(kind){
+  const tpl = TEMPLATES[kind] || TEMPLATES.blank;
+  if (await create(typeof tpl === "function" ? tpl() : tpl)) toast(kind === "blank" ? "新しいスケジュールを作成しました" : "ひな形からスケジュールを作成しました");
+}
+document.querySelector(".side").addEventListener("click", ev => { const n = ev.target.closest("[data-new]"); if (n) startNew(n.dataset.new); });
+$("#importBtn").onclick = async () => {
+  // 作業フォルダを開く前なら、先に選んでもらう（読み込んだスケジュールの保存先になるため）
+  if (store === "folder" && !dir && !(await chooseFolder())) return;
+  $("#importFile").click();
+};
+$("#importFile").addEventListener("change", async ev => {
+  const files = [...ev.target.files]; ev.target.value = "";
+  const names = [];
+  for (const file of files){
+    if (tooBig(file)){ toast(`「${file.name}」は大きすぎるため読み込めません（2MB まで）`); return; }
+    let text = await file.text();
+    const m = text.match(/```ya?ml\r?\n([\s\S]*?)```/); if (m) text = m[1];
+    try { const f = normalize(jsyaml.load(text, YOPT())); if (await create(/\.json$/i.test(file.name) ? toYaml(f) : text, { fromFile: true })) names.push(f.name); }
+    catch (e){ toast(`「${file.name}」を読み込めませんでした：` + (e.reason || e.message)); return; }
+  }
+  if (names.length) toast(names.length === 1 ? `「${names[0]}」を読み込みました` : `${names.length} 件のスケジュールを読み込みました`);
+});
+function closeMenus(){ ["#exportMenu", "#folderMenu"].forEach(s => $(s).hidden = true); $("#exportBtn").setAttribute("aria-expanded", "false"); $("#folderBtn").setAttribute("aria-expanded", "false"); }
+$("#folderBtn").onclick = e => { e.stopPropagation(); const m = $("#folderMenu"), show = m.hidden; closeMenus(); m.hidden = !show; $("#folderBtn").setAttribute("aria-expanded", String(show)); };
+$("#folderMenu").addEventListener("click", async ev => {
+  const b = ev.target.closest("[data-fm]"); if (!b) return;
+  closeMenus();
+  if (b.dataset.fm === "pick"){ chooseFolder(); return; }
+  if (dirty) await saveNow();
+  try { await scanDir(); } catch { toast("フォルダを読み込めませんでした"); return; }
+  onRecords(); renderNotice(); toast("フォルダを読み込み直しました");
+});
+// ほかのアプリ（エディタ・Git など）で変えたファイルを、画面に戻ったときに反映する
+let scanning = false;
+window.addEventListener("focus", async () => {
+  if (store !== "folder" || !dir || scanning) return;
+  scanning = true;
+  try { await scanDir(); onRecords(); renderNotice(); } catch {}
+  scanning = false;
+});
+function closeSide(){ $("#side").classList.remove("open"); $("#scrim").classList.remove("open"); }
+$("#menuBtn").onclick = () => { $("#side").classList.add("open"); $("#scrim").classList.add("open"); };
+$("#scrim").onclick = closeSide;
+
+/* ---------- export ---------- */
+const SAVE_TYPES = {
+  ".yaml": { description: "YAML ファイル", accept: { "application/x-yaml": [".yaml", ".yml"] } },
+  ".png": { description: "PNG 画像", accept: { "image/png": [".png"] } },
+  ".svg": { description: "SVG 画像", accept: { "image/svg+xml": [".svg"] } },
+};
+// 保存場所を選ぶダイアログ（Chrome・Edge など）。使えない環境では null を返し、従来のダウンロードに任せる
+async function saveWithPicker(filename, data){
+  if (!window.showSaveFilePicker) return null;
+  const ext = filename.slice(filename.lastIndexOf("."));
+  let handle;
+  try { handle = await window.showSaveFilePicker({ suggestedName: filename, id: "gantt-book-export", types: SAVE_TYPES[ext] ? [SAVE_TYPES[ext]] : undefined }); }
+  catch (e){ if (e && e.name === "AbortError") return false; return null; }
+  try { const w = await handle.createWritable(); await w.write(data); await w.close(); toast("保存しました"); return true; }
+  catch { toast("保存できませんでした"); return false; }
+}
+function downloadFile(filename, data){
+  const url = URL.createObjectURL(data instanceof Blob ? data : new Blob([data], { type: "text/plain;charset=utf-8" }));
+  const a = document.createElement("a"); a.href = url; a.download = filename; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+// 保存できたら true を返す（memory で「ファイルに保存済み」にするため）
+async function saveFile(filename, data){
+  const picked = await saveWithPicker(filename, data);
+  if (picked !== null) return picked;
+  try { downloadFile(filename, data); toast("保存しました"); return true; }
+  catch { toast("保存できませんでした。コピーをご利用ください"); return false; }
+}
+async function exportYaml(){
+  if (store === "memory" && dirty) saveNow(); // 待っている保存を先に済ませ、あとから「未保存」に戻らないようにする
+  const id = currentId, at = yamlSrc;
+  if (await saveFile(safeName(sch.name) + ".yaml", yamlSrc.replace(/\n?$/, "\n")) && store === "memory" && id === currentId && at === yamlSrc){ unexported.delete(id); setStatus(dirty ? "dirty" : "saved"); }
+}
+// ファイル名に使えない文字・制御文字を「_」にし、先頭のドット（隠しファイル）と末尾のドット・空白を除く。Windows の予約名（CON・NUL など）は「_」を付けて避ける
+const safeName = n => {
+  let s = String(n || "").replace(/[\\/:*?"<>|\x00-\x1f\x7f]/g, "_").slice(0, 80).replace(/^[.\s]+|[.\s]+$/g, "");
+  if (/^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(\..*)?$/i.test(s)) s = "_" + s;
+  return s || "schedule";
+};
+async function copyText(text, label){
+  try { await navigator.clipboard.writeText(text); toast(label + "をコピーしました"); }
+  catch { setTab("yaml"); const t = $("#yamlText"); t.focus(); t.select(); toast("コピーできませんでした。選択した YAML を手動でコピーしてください"); }
+}
+const exportSvg = () => renderSvg(layout(sch), { export: true });
+// SVG を画像として読み込み、canvas に描いて PNG にする（図の文字はシステムのフォントなので、そのまま描ける）
+async function pngBlob(scale){
+  const img = new Image();
+  img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(exportSvg());
+  await img.decode();
+  const cv = document.createElement("canvas"); cv.width = W * scale; cv.height = H * scale;
+  cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height);
+  return new Promise((res, rej) => cv.toBlob(b => b ? res(b) : rej(new Error("toBlob")), "image/png"));
+}
+async function copyPng(){
+  if (!navigator.clipboard?.write || typeof ClipboardItem === "undefined"){ toast("このブラウザでは画像をコピーできません。「PNG で保存」をお使いください"); return; }
+  try { await navigator.clipboard.write([new ClipboardItem({ "image/png": pngBlob(2) })]); toast("PNG 画像（3840×2160）をコピーしました。スライドに貼り付けてください"); }
+  catch { toast("画像をコピーできませんでした。「PNG で保存」をお使いください"); }
+}
+async function savePng(scale){
+  let blob; try { blob = await pngBlob(scale); } catch { toast("画像を作れませんでした"); return; }
+  saveFile(safeName(sch.name) + (scale > 1 ? "@2x" : "") + ".png", blob);
+}
+$("#exportBtn").onclick = e => { e.stopPropagation(); const m = $("#exportMenu"), show = m.hidden; closeMenus(); m.hidden = !show; $("#exportBtn").setAttribute("aria-expanded", String(show)); };
+document.addEventListener("click", ev => { if (!ev.target.closest(".menu")) closeMenus(); });
+$("#exportMenu").addEventListener("click", ev => {
+  const b = ev.target.closest("[data-exp]"); if (!b || !sch) return;
+  closeMenus();
+  switch (b.dataset.exp){
+    case "copy-png": copyPng(); break;
+    case "save-png1": savePng(1); break;
+    case "save-png2": savePng(2); break;
+    case "save-svg": saveFile(safeName(sch.name) + ".svg", new Blob([`<?xml version="1.0" encoding="UTF-8"?>\n` + exportSvg()], { type: "image/svg+xml" })); break;
+    case "copy-yaml": copyText(yamlSrc, "YAML "); break;
+    case "save-yaml": exportYaml(); break;
+  }
+});
+document.addEventListener("keydown", e => {
+  if ((e.metaKey || e.ctrlKey) && e.key === "s"){
+    e.preventDefault(); if (!sch) return;
+    // memory ではブラウザに保存しないので、YAML ファイルとして保存する
+    if (store === "memory") exportYaml(); else saveNow();
+  }
+  if (e.key === "Escape" && !drag){ closeMenus(); closeSide(); if (!e.target.closest("input, textarea, select")) deselect(); }
+});
+// ファイルへの書き込みは非同期で、閉じる間際には終わる保証がない。保存しきれていない変更があれば確認する
+window.addEventListener("beforeunload", e => {
+  if (store === "folder" && dirty) saveNow();
+  const risky = store === "memory" ? unexported.size > 0 || dirty : dirty || saving || !!conflictId;
+  if (risky){ e.preventDefault(); e.returnValue = ""; }
+});
+
+/* ---------- column resize ---------- */
+{
+  const body = $(".body");
+  const MIN_STAGE = 320;
+  const cols = [
+    { el: $("#splitSide"),  v: "--side-w",  key: "ganttbook.sideW",  min: 160, max: 480, dir: 1 },
+    { el: $("#splitPanel"), v: "--panel-w", key: "ganttbook.panelW", min: 300, max: 900, dir: -1 },
+  ];
+  const curW = c => c.el.offsetParent ? parseFloat(getComputedStyle(body).getPropertyValue(c.v)) : 0;
+  const setW = (c, w) => {
+    const other = cols.find(o => o !== c);
+    const room = body.clientWidth - curW(other) - MIN_STAGE;
+    w = Math.round(Math.max(c.min, Math.min(c.max, room, w)));
+    body.style.setProperty(c.v, w + "px");
+    if (sch && fitMode) drawCanvas();
+  };
+  const save = c => lsSet(c.key, String(curW(c)));
+  for (const c of cols){
+    const saved = parseFloat(lsGet(c.key));
+    if (saved >= c.min && saved <= c.max) body.style.setProperty(c.v, saved + "px");
+    c.el.addEventListener("pointerdown", e => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      c.el.setPointerCapture(e.pointerId);
+      c.el.classList.add("drag"); document.body.classList.add("resizing");
+      const rect = body.getBoundingClientRect();
+      const move = ev => setW(c, c.dir > 0 ? ev.clientX - rect.left : rect.right - ev.clientX);
+      const up = () => {
+        c.el.removeEventListener("pointermove", move); c.el.removeEventListener("pointerup", up); c.el.removeEventListener("pointercancel", up);
+        c.el.classList.remove("drag"); document.body.classList.remove("resizing");
+        save(c);
+      };
+      c.el.addEventListener("pointermove", move); c.el.addEventListener("pointerup", up); c.el.addEventListener("pointercancel", up);
+    });
+    c.el.addEventListener("dblclick", () => { body.style.removeProperty(c.v); lsSet(c.key, ""); if (sch && fitMode) drawCanvas(); });
+    c.el.addEventListener("keydown", e => {
+      const d = e.key === "ArrowLeft" ? -1 : e.key === "ArrowRight" ? 1 : 0;
+      if (!d) return;
+      e.preventDefault();
+      setW(c, curW(c) + d * c.dir * (e.shiftKey ? 40 : 10)); save(c);
+    });
+  }
+}
+
+/* ---------- boot ---------- */
+setStatus("loading");
+renderList(); updateTools();
+$("#canvas").innerHTML = `<div class="empty"><p>スケジュールを読み込んでいます…</p></div>`;
+if (!window.jsyaml){ $("#canvas").innerHTML = `<div class="empty"><h2>部品を読み込めませんでした</h2><p>ネットワークをご確認のうえ、ページを再読み込みしてください。</p></div>`; return; }
+initStore();
+})();
+</script>
+
+</body>
+</html>

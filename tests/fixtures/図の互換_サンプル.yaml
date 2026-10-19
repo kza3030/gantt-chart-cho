@@ -1,0 +1,146 @@
+name: 描画パターン確認用：基幹システム刷新
+owner: 情報システム部
+description: 描画のパターンを一通り確認するためのサンプル
+calendar:
+  extra_holidays:
+    - 2026-12-29
+    - 2026-12-30
+    - 2026-12-31
+    - 2027-01-02
+    - 2027-01-03
+view:
+  scale: month
+  start: 2026-04
+  end: 2027-03
+  show:
+    legend: true
+groups:
+  - name: 全体
+    color: navy
+    rows:
+      - name: 主要マイルストーン
+        tasks:
+          - id: m1
+            type: milestone
+            label: キックオフ
+            date: 2026-04-06
+          - id: m2
+            type: milestone
+            label: 要件確定
+            after: d1
+          - id: m3
+            type: milestone
+            label: 稼働判定
+            date: 2027-01-20
+          - id: m4
+            type: milestone
+            label: 本番稼働
+            date: 2027-02-01
+            color: red
+      - name: 構想策定
+        tasks:
+          - id: p0
+            label: 構想策定
+            start: 2026-01
+            end: 2026-04-30
+            progress: 100
+            owner: 企画部
+  - name: 開発
+    color: indigo
+    rows:
+      - name: 開発工程
+        tasks:
+          - id: d1
+            label: 要件定義
+            start: 2026-04-06
+            end: 2026-06-30
+            progress: 100
+          - id: d2
+            label: 基本設計
+            after: d1
+            duration: 2m
+            progress: 70
+          - id: d3
+            label: 詳細設計・開発
+            after: d2
+            end: 2026-11-30
+            progress: 10
+          - id: d4
+            label: 結合テスト・総合テスト
+            after: d3
+            end: 2027-01-15
+            note: 名前が矢羽根に入りきらないときは、右の外に出すか省略する
+          - id: d5
+            label: 移行
+            after: d4
+            duration: 16日
+      - name: 保守・機能改善
+        tasks:
+          - id: d6
+            label: 保守・機能改善
+            after: d5
+            end: 2027-09
+            owner: 開発ベンダー
+  - name: 業務部門
+    color: teal
+    rows:
+      - name: 業務要件の整理
+        tasks:
+          - id: b1
+            label: 業務要件の整理
+            start: 2026-04-13
+            end: 2026-06-12
+            progress: 100
+            owner: 業務部
+      - name: 新業務フロー設計
+        tasks:
+          - id: b2
+            label: 新業務フロー設計
+            after: b1
+            end: 2026-09-30
+            progress: 60
+            owner: 業務部
+      - name: 受入テスト
+        tasks:
+          - id: b3
+            label: 受入テスト
+            after: d3
+            duration: 6w
+            owner: 業務部
+      - name: 利用者教育
+        tasks:
+          - id: b4
+            label: 利用者教育
+            start: 2027-01-04
+            end: 2027-02-26
+            owner: 人事部
+            style: bar
+            color: '#8A4FBF'
+            issue: 拠点ごとの日程調整が未定
+  - name: 基盤
+    color: amber
+    rows:
+      - name: 基盤設計・調達
+        tasks:
+          - id: i1
+            label: 基盤設計・調達
+            start: 2026-06
+            end: 2026-09
+            progress: 80
+            owner: 情シス
+      - name: 環境構築
+        tasks:
+          - id: i2
+            label: 環境構築
+            after: i1
+            duration: 2m
+            owner: ベンダー
+            note: 本番・検証の 2 環境
+      - name: 運用設計
+        tasks:
+          - id: i3
+            label: 運用設計
+            start: 2026-10
+            end: 2027-01
+            owner: 情シス
+            style: bar

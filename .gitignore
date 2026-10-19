@@ -1,0 +1,7 @@
+docs/
+CLAUDE.local.md
+.claude/
+tests/node_modules/
+# AGENTS.md は開発用では追跡している（ignore は追跡中のファイルには効かない）。
+# 公開用には export-ignore で出さず、公開用のフォルダに置く AGENTS.md はこの行で追跡しない。
+AGENTS.md
