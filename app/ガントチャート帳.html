@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <!-- 読み込めるものを絞る（外へ送らない・動かすスクリプトは lib/ のファイルと、ハッシュを書いた埋め込みのものだけ）。script-src は node tools/update-csp.mjs で書き込む -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-cOhrwXiy5N1SkwmfIS5zDaZV2AkATxAyyYUMBNcOR6Y='; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src data: blob:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-LDjNgwG3HAema857KR48fFeXraF9Jj6byEPn5AVg0zc='; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src data: blob:; connect-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ガントチャート帳</title>
@@ -75,6 +75,7 @@ button{cursor:pointer}
 .btn.sm{padding:2px 8px;font-size:12px}
 .icon-btn{display:none;border:1px solid var(--line);background:var(--surface);border-radius:7px;width:34px;height:32px;align-items:center;justify-content:center}
 
+.menu-anchor{position:relative}
 .menu{position:absolute;right:0;top:calc(100% + 6px);z-index:20;background:var(--surface);border:1px solid var(--line);border-radius:10px;box-shadow:var(--shadow);padding:6px;min-width:300px;display:grid;gap:2px}
 .menu button{border:0;background:transparent;text-align:left;padding:8px 10px;border-radius:6px;display:grid;gap:1px}
 .menu button:hover{background:var(--accent-soft)}
@@ -186,6 +187,11 @@ textarea.inp{resize:vertical;min-height:54px}
 .row>.grow{flex:1;min-width:0}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .grid3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
+.half-field{max-width:calc(50% - 4px)}
+.date-inp{position:relative;display:flex;gap:4px;min-width:0}
+.date-pick{flex:none;width:28px;border:1px solid var(--line-strong);background:var(--surface);border-radius:6px;display:inline-flex;align-items:center;justify-content:center;color:var(--muted)}
+.date-pick:hover,.date-pick:focus-visible{border-color:var(--accent);color:var(--accent)}
+.date-native{position:absolute;right:0;bottom:0;width:28px;height:1px;opacity:0;pointer-events:none;border:0;padding:0}
 .checks{display:flex;flex-wrap:wrap;gap:4px 14px}
 .checks label{display:inline-flex;align-items:center;gap:5px;font-size:13px;cursor:pointer}
 
@@ -331,17 +337,17 @@ button.pen:hover{background:var(--line);color:var(--ink)}
       </div>
       <button class="btn" id="importBtn" title="YAML / JSON ファイルを読み込んで、新しいスケジュールとして追加します"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2v8M4.5 6.5 8 10l3.5-3.5M2.5 11v2.5h11V11"/></svg>インポート</button>
       <input type="file" id="importFile" accept=".yaml,.yml,.json,.txt,.md" multiple hidden>
-      <button class="btn" id="exportBtn" aria-haspopup="true" aria-expanded="false" title="画像や YAML でコピー・ファイルに保存します" disabled><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 10V2M4.5 5.5 8 2l3.5 3.5M2.5 11v2.5h11V11"/></svg>エクスポート</button>
-      <div class="menu" id="exportMenu" hidden>
-        <button data-exp="copy-png">PNG 画像をコピー<small>3840×2160。PowerPoint・Google スライドに Ctrl+V で貼れます</small></button>
-        <hr>
-        <button data-exp="save-png1">PNG で保存（1920×1080）</button>
-        <button data-exp="save-png2">PNG で保存（3840×2160・高解像度）</button>
-        <button data-exp="save-svg">SVG で保存<small>拡大しても粗くなりません。PowerPoint では「図形に変換」で編集できます</small></button>
-        <hr>
-        <button data-exp="copy-yaml">YAML をコピー<small>Git やチケットに貼って差分管理</small></button>
-        <button data-exp="save-yaml">YAML ファイルとして保存（.yaml）<small>あとで「インポート」から読み込んで編集を再開できます</small></button>
+      <div class="menu-anchor">
+        <button class="btn" id="exportBtn" aria-haspopup="true" aria-expanded="false" title="画像や YAML をファイルに保存・コピーします" disabled><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 10V2M4.5 5.5 8 2l3.5 3.5M2.5 11v2.5h11V11"/></svg>エクスポート</button>
+        <div class="menu" id="exportMenu" hidden>
+          <button data-exp="save-png">PNG で保存<small>3840×2160。スライドに貼る大きさの画像です</small></button>
+          <button data-exp="save-svg">SVG で保存<small>拡大しても粗くなりません。PowerPoint では「図形に変換」で編集できます</small></button>
+          <hr>
+          <button data-exp="copy-yaml">YAML をコピー<small>ChatGPT などの AI に渡して直してもらうときや、Git・チケットに貼って差分を管理するときに</small></button>
+          <button data-exp="save-yaml">YAML ファイルとして保存（.yaml）<small>あとで「インポート」から読み込んで編集を再開できます</small></button>
+        </div>
       </div>
+      <button class="btn primary" id="copySlideBtn" title="図を PNG 画像（3840×2160）でコピーします。PowerPoint・Google スライドに Ctrl+V で貼れます" disabled><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="1.5"/><path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5"/></svg>スライド用にコピー</button>
     </div>
   </header>
 
@@ -358,7 +364,7 @@ button.pen:hover{background:var(--line);color:var(--ink)}
         <button class="btn ghost sm" data-new="launch">新製品ローンチ（週）</button>
         <p class="store-note" id="storeNote"></p>
         <!-- アプリのバージョン。修正のたびに更新する -->
-        <p class="ver" title="ガントチャート帳のバージョン">ガントチャート帳 v0.2.1</p>
+        <p class="ver" title="ガントチャート帳のバージョン">ガントチャート帳 v0.3.0</p>
       </div>
     </aside>
     <div class="splitter" id="splitSide" role="separator" aria-orientation="vertical" aria-label="一覧の幅（ダブルクリックで元に戻す）" title="ドラッグで幅を変更・ダブルクリックで元に戻す" tabindex="0"></div>
@@ -957,7 +963,7 @@ function resolve(f){
       else err = "開始日がありません（start か after を書いてください）";
       if (!err){
         if (t.end){ e = parseDate(t.end, true); if (e == null) err = `終了日「${t.end}」を読み取れません（例：2026-06-30 / 2026-06）`; }
-        else if (t.duration){ const fn = parseDur(t.duration); if (fn) e = fn(s); else err = `期間「${t.duration}」を読み取れません（例：10d / 3w / 2m）`; }
+        else if (t.duration){ const fn = parseDur(t.duration); if (fn) e = fn(s); else err = `期間「${t.duration}」を読み取れません（例：10日・3週・2か月）`; }
         else e = s;
         if (!err && e < s) err = "終了日が開始日より前です";
       }
@@ -1694,7 +1700,7 @@ function open(id, keepSel){
   if (!keepSel || !sch.tasks.some(t => t.id === selected)) selected = null;
   selR = selG = null; selDep = null;
   dirty = false; setStatus("saved");
-  $("#flowName").disabled = false; $("#exportBtn").disabled = false;
+  $("#flowName").disabled = false; $("#exportBtn").disabled = false; $("#copySlideBtn").disabled = false;
   $("#flowName").value = sch.name;
   $("#yamlText").value = yamlSrc; setYamlMsg();
   if (isNew) fitMode = true;
@@ -1721,7 +1727,7 @@ async function create(yamlText, opts = {}){
 }
 function showEmpty(){
   currentId = null; sch = null; L = null; broken = false; selected = null; selR = selG = null;
-  $("#flowName").value = ""; $("#flowName").disabled = true; $("#exportBtn").disabled = true;
+  $("#flowName").value = ""; $("#flowName").disabled = true; $("#exportBtn").disabled = true; $("#copySlideBtn").disabled = true;
   setStatus("saved", "スケジュールなし");
   renderNotice(); updateTools();
   const clear = msg => {
@@ -1912,6 +1918,18 @@ function moreSum(t){
   const filled = [t.after.length ? `前のタスク ${t.after.length}` : "", t.type !== "milestone" && t.progress != null ? `進捗 ${t.progress}%` : "", t.note ? "補足あり" : ""].filter(Boolean);
   return `<span class="more-sum">${esc(filled.join("・"))}</span>${t.issue ? `<span class="more-flag">課題あり</span>` : ""}`;
 }
+// 日付の欄：手入力（2026-04 などの省略形も使える）と、右のボタンで開くカレンダー。
+// カレンダーはブラウザの日付の入力（type="date"）を見えないように置き、ボタンで開く（showPicker）
+const CAL = `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="12" height="11" rx="1.5"/><path d="M2 6.5h12M5.5 1.5v3M10.5 1.5v3"/></svg>`;
+const DATE_ID = { start: "tf-start", end: "tf-end", date: "tf-date" };
+const dateInp = (f, v, ph) => `<div class="date-inp"><input class="inp mono" id="${DATE_ID[f]}" data-tf="${f}" value="${esc(v)}" placeholder="${esc(ph)}"><button type="button" class="date-pick" data-act="pick-date" data-f="${f}" aria-label="カレンダーから選ぶ" title="カレンダーから選ぶ">${CAL}</button><input type="date" class="date-native" data-pick-for="${f}" tabindex="-1" aria-hidden="true"></div>`;
+// カレンダーを開くときの日付：今の決まった日付（省略形や前のタスクから決まったものも含む）。なければ今日
+function pickInit(t, f){
+  const r = L?.res.map.get(t.id);
+  if (r) return f === "end" ? r.e : r.s;
+  const n = parseDate(t[f], f === "end");
+  return n ?? todayN();
+}
 function taskBody(t){
   const ms = t.type === "milestone", lc = locOf(t);
   // 行：どのグループのどの行に置くか。各グループの最後に「新しい行」（今のグループならすぐ下）
@@ -1933,12 +1951,12 @@ function taskBody(t){
     </div>
     <p class="help owner-note" style="margin:-4px 0 0"${ownerNote(t) ? "" : " hidden"}>${esc(ownerNote(t))}</p>
     ${ms
-      ? `<div class="field"><label for="tf-date">日付（date）</label><input class="inp mono" id="tf-date" data-tf="date" value="${esc(t.date)}" placeholder="2026-04-01（空なら after の終わった日）"></div>`
-      : `<div class="grid3">
-          <div class="field"><label for="tf-start">開始（start）</label><input class="inp mono" id="tf-start" data-tf="start" value="${esc(t.start)}" placeholder="${t.after.length ? "after の翌日" : "2026-04-01"}"></div>
-          <div class="field"><label for="tf-end">終了（end）</label><input class="inp mono" id="tf-end" data-tf="end" value="${esc(t.end)}" placeholder="2026-06-30"></div>
-          <div class="field"><label for="tf-dur">期間（duration）</label><input class="inp mono" id="tf-dur" data-tf="duration" value="${esc(t.duration)}" placeholder="3w / 2m"></div>
-        </div>`}
+      ? `<div class="field half-field"><label for="tf-date">日付</label>${dateInp("date", t.date, t.after.length ? "前のタスクが終わった日" : "例：2026-04-01")}</div>`
+      : `<div class="grid2">
+          <div class="field"><label for="tf-start">開始</label>${dateInp("start", t.start, t.after.length ? "前のタスクの翌日" : "例：2026-04-01")}</div>
+          <div class="field"><label for="tf-end">終了</label>${dateInp("end", t.end, "例：2026-06-30")}</div>
+        </div>
+        <div class="field half-field"><label for="tf-dur">期間（終了の代わりに）</label><input class="inp" id="tf-dur" data-tf="duration" value="${esc(t.duration)}" placeholder="例：3週・2か月"></div>`}
     ${resolvedLine(t)}
     <details class="more" data-more${moreOpen ? " open" : ""}><summary>詳細（前のタスク・${ms ? "" : "進捗・"}補足・課題）${moreSum(t)}</summary><div class="more-body">
       <div class="field"><span class="lbl">前のタスク（after）</span><div class="chips">${afterChips}<select class="inp" data-tf="after-add" aria-label="前のタスクを追加" style="width:auto;max-width:100%"><option value="">＋ 追加</option>${afterOpts}</select></div></div>
@@ -2248,6 +2266,13 @@ onPanels("click", ev => {
     case "row-del": if (rr) delRowAct(rr, b); return;
     case "after-del": if (t){ pinDates(t); t.after.splice(+b.dataset.k, 1); } break;
     case "add-after": if (t) addAfter(t); return;
+    case "pick-date": {
+      const nat = t && b.parentElement.querySelector(".date-native"); if (!nat) return;
+      nat.value = fmt(pickInit(t, b.dataset.f));
+      try { if (!nat.showPicker) throw 0; nat.showPicker(); }
+      catch { toast("このブラウザではカレンダーを開けません。日付を入力してください（例：2026-04-01）"); b.parentElement.querySelector("[data-tf]")?.focus(); }
+      return;
+    }
     case "dup": {
       const n = blankTask(JSON.parse(JSON.stringify(t))); n.id = newTaskId(); n.label = t.label + "（コピー）";
       const lc = locOf(t); lc.r.tasks.splice(lc.k + 1, 0, n);
@@ -2303,6 +2328,9 @@ onPanels("change", ev => {
   if (e.dataset.cal === "fy"){ sch.calendar.fy = +e.value; commit({ form: true }); return; }
   if (e.dataset.cal === "weekStart" || e.dataset.cal === "holidays"){ sch.calendar[e.dataset.cal] = e.value; commit({ form: true }); return; }
   const t = curTask(); if (!t) return;
+  // カレンダーで選んだ日付。終了日を選んだら期間（duration）は外す（終了日のほうが優先されるので、古い期間を残さない）
+  const pf = e.dataset.pickFor;
+  if (pf){ if (!parseDate(e.value)) return; t[pf] = e.value; if (pf === "end") t.duration = ""; commit({ form: true }); return; }
   const f = e.dataset.tf;
   if (f === "label"){ renderForm(); return; }
   if (f === "type"){
@@ -2970,24 +2998,24 @@ async function pngBlob(scale){
   cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height);
   return new Promise((res, rej) => cv.toBlob(b => b ? res(b) : rej(new Error("toBlob")), "image/png"));
 }
+// スライド用にコピー：3840×2160 の PNG をクリップボードに入れる
 async function copyPng(){
-  if (!navigator.clipboard?.write || typeof ClipboardItem === "undefined"){ toast("このブラウザでは画像をコピーできません。「PNG で保存」をお使いください"); return; }
+  if (!navigator.clipboard?.write || typeof ClipboardItem === "undefined"){ toast("このブラウザでは画像をコピーできません。「エクスポート」→「PNG で保存」をお使いください"); return; }
   try { await navigator.clipboard.write([new ClipboardItem({ "image/png": pngBlob(2) })]); toast("PNG 画像（3840×2160）をコピーしました。スライドに貼り付けてください"); }
-  catch { toast("画像をコピーできませんでした。「PNG で保存」をお使いください"); }
+  catch { toast("画像をコピーできませんでした。「エクスポート」→「PNG で保存」をお使いください"); }
 }
-async function savePng(scale){
-  let blob; try { blob = await pngBlob(scale); } catch { toast("画像を作れませんでした"); return; }
-  saveFile(safeName(sch.name) + (scale > 1 ? "@2x" : "") + ".png", blob);
+async function savePng(){
+  let blob; try { blob = await pngBlob(2); } catch { toast("画像を作れませんでした"); return; }
+  saveFile(safeName(sch.name) + ".png", blob);
 }
+$("#copySlideBtn").onclick = () => { if (sch){ closeMenus(); copyPng(); } };
 $("#exportBtn").onclick = e => { e.stopPropagation(); const m = $("#exportMenu"), show = m.hidden; closeMenus(); m.hidden = !show; $("#exportBtn").setAttribute("aria-expanded", String(show)); };
 document.addEventListener("click", ev => { if (!ev.target.closest(".menu")) closeMenus(); });
 $("#exportMenu").addEventListener("click", ev => {
   const b = ev.target.closest("[data-exp]"); if (!b || !sch) return;
   closeMenus();
   switch (b.dataset.exp){
-    case "copy-png": copyPng(); break;
-    case "save-png1": savePng(1); break;
-    case "save-png2": savePng(2); break;
+    case "save-png": savePng(); break;
     case "save-svg": saveFile(safeName(sch.name) + ".svg", new Blob([`<?xml version="1.0" encoding="UTF-8"?>\n` + exportSvg()], { type: "image/svg+xml" })); break;
     case "copy-yaml": copyText(yamlSrc, "YAML "); break;
     case "save-yaml": exportYaml(); break;

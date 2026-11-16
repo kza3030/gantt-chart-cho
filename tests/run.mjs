@@ -347,6 +347,57 @@ SUITES["担当の表示"] = async (t, page) => {
   t.eq("項目名の右：行の担当。なければ 1 件だけのタスクの担当", await ev(page, `L.rows.map(r => r.owner)`), ["開発ベンダー", "", "", "業務部", ""]);
 };
 
+/* ---------- 書き出しの出口 ---------- */
+SUITES["書き出しの出口"] = async (t, page) => {
+  t.eq("スケジュールがないうちは「スライド用にコピー」を押せない", await ev(page, `document.getElementById("copySlideBtn").disabled`), true);
+  await load(page, OPS_SRC);
+  t.eq("右上の主ボタン「スライド用にコピー」は、いちばん右にあり、押せる", await ev(page, `(b => [b.textContent.trim(), b.classList.contains("primary"), b.disabled, b.parentElement.lastElementChild === b])(document.getElementById("copySlideBtn"))`), ["スライド用にコピー", true, false, true]);
+  t.eq("エクスポートのメニュー：PNG の保存は 1 つにまとめ、画像のコピーは主ボタンへ移す", await ev(page, `[...document.querySelectorAll("#exportMenu [data-exp]")].map(b => b.dataset.exp)`), ["save-png", "save-svg", "copy-yaml", "save-yaml"]);
+  t.eq("「YAML をコピー」の説明に、AI に渡す用途を書く", await ev(page, `document.querySelector('#exportMenu [data-exp="copy-yaml"] small').textContent.includes("AI")`), true);
+  // テストのページは安全な接続（https）ではないのでクリップボードがない。書き込まれたものを受け取る代わりを置く
+  await ev(page, `window.__clip = null; window.ClipboardItem = window.ClipboardItem || class { constructor(o){ this.o = o; } }; Object.defineProperty(navigator, "clipboard", { configurable: true, value: { write: async items => { window.__clip = await items[0].o["image/png"]; } } })`);
+  await page.click("#copySlideBtn");
+  await page.waitForFunction(() => document.getElementById("toast").textContent.includes("コピーしました"), null, { timeout: 5000 }).catch(() => {});
+  t.eq("ボタン 1 つで 3840×2160 の PNG をクリップボードに入れる", await ev(page, `(async () => { const b = window.__clip; if (!b) return null; const bmp = await createImageBitmap(b); return [b.type, bmp.width, bmp.height, document.getElementById("toast").textContent]; })()`), ["image/png", 3840, 2160, "PNG 画像（3840×2160）をコピーしました。スライドに貼り付けてください"]);
+  t.eq("画像をコピーできないブラウザでは「PNG で保存」を案内する", await ev(page, `(async () => { const w = navigator.clipboard.write; navigator.clipboard.write = undefined; await copyPng(); navigator.clipboard.write = w; return document.getElementById("toast").textContent; })()`), "このブラウザでは画像をコピーできません。「エクスポート」→「PNG で保存」をお使いください");
+  t.eq("PNG で保存は 3840×2160 で、名前に @2x を付けない", await ev(page, `(async () => { let got; const sf = saveFile; saveFile = async (n, b) => { got = [n, b]; }; await savePng(); saveFile = sf; return got && [got[0], (await createImageBitmap(got[1])).width]; })()`), ["構成の操作.png", 3840]);
+};
+
+/* ---------- 日付の欄 ---------- */
+SUITES["日付の欄"] = async (t, page) => {
+  const h = helpers(page);
+  await load(page, OPS_SRC);
+  await ev(page, `select("d2")`);
+  t.eq("見出しに start・end・duration の英語を出さず、期間は日本語の例で示す", await ev(page, `[["tf-start", "tf-end", "tf-dur"].map(id => document.querySelector('label[for="' + id + '"]').textContent.split("（")[0]), document.getElementById("tf-dur").placeholder, document.getElementById("tf-start").placeholder]`), [["開始", "終了", "期間"], "例：3週・2か月", "前のタスクの翌日"]);
+  t.eq("開始・終了の横にカレンダーのボタンがある（期間にはない）", await ev(page, `[...document.querySelectorAll('[data-card="d2"] [data-act="pick-date"]')].map(b => b.dataset.f)`), ["start", "end"]);
+  // 前のタスクから決まった開始日（d1 の翌日）で開く
+  await page.click('[data-card="d2"] [data-act="pick-date"][data-f="start"]');
+  t.eq("カレンダーは、今の決まった日付で開く（前のタスクから決まった日付も）", await ev(page, `document.querySelector('[data-pick-for="start"]').value`), "2026-07-01");
+  await h.change('[data-pick-for="start"]', "2026-07-15");
+  t.eq("カレンダーで選んだ開始日を入れ、欄にも出す", await ev(page, `[taskById("d2").start, document.getElementById("tf-start").value, fmt(L.res.map.get("d2").s)]`), ["2026-07-15", "2026-07-15", "2026-07-15"]);
+  await page.click('[data-card="d2"] [data-act="pick-date"][data-f="end"]');
+  t.eq("終了のカレンダーは、期間から決まった終了日で開く", await ev(page, `document.querySelector('[data-pick-for="end"]').value`), "2026-09-14");
+  await h.change('[data-pick-for="end"]', "2026-10-31");
+  t.eq("終了日を選ぶと期間は外す", await ev(page, `(t => [t.end, t.duration, document.getElementById("tf-dur").value])(taskById("d2"))`), ["2026-10-31", "", ""]);
+  await ev(page, `undo()`);
+  t.eq("Ctrl+Z で選ぶ前に戻せる", await ev(page, `(t => [t.end, t.duration])(taskById("d2"))`), ["", "2m"]);
+  await h.change('[data-pick-for="end"]', "");
+  t.eq("カレンダーで日付を消しても、今の日付は変えない", await ev(page, `(t => [t.end, t.duration])(taskById("d2"))`), ["", "2m"]);
+  // 手入力（省略形）も引き続き使える
+  await ev(page, `select("d1")`);
+  await h.input("#tf-end", "2026-07");
+  t.eq("手入力の省略形（2026-07）も使え、月末になる", await ev(page, `[taskById("d1").end, fmt(L.res.map.get("d1").e)]`), ["2026-07", "2026-07-31"]);
+  await page.click('[data-card="d1"] [data-act="pick-date"][data-f="end"]');
+  t.eq("省略形の日付でも、決まった日付でカレンダーを開く", await ev(page, `document.querySelector('[data-pick-for="end"]').value`), "2026-07-31");
+  // マイルストーン
+  await ev(page, `select("d9")`);
+  await h.change("#tf-type", "milestone");
+  t.eq("マイルストーンの日付も、見出しは「日付」でカレンダーから選べる", await ev(page, `[document.querySelector('label[for="tf-date"]').textContent, [...document.querySelectorAll('[data-card="d9"] [data-act="pick-date"]')].map(b => b.dataset.f)]`), ["日付", ["date"]]);
+  await h.change('[data-pick-for="date"]', "2027-02-10");
+  t.eq("マイルストーンの日付を選ぶ", await ev(page, `[taskById("d9").date, fmt(L.res.map.get("d9").s)]`), ["2027-02-10", "2027-02-10"]);
+  t.eq("期間を読み取れないときの例も日本語", await ev(page, `(f => layout(f).res.errs.get("a"))(parseYaml("name: x\\ngroups:\\n  - name: g\\n    subgroups:\\n      - name: A\\n        tasks:\\n          - { id: a, label: A, start: 2026-04, duration: abc }"))`), "期間「abc」を読み取れません（例：10日・3週・2か月）");
+};
+
 /* ---------- 実行 ---------- */
 async function main(){
   const args = process.argv.slice(2);
